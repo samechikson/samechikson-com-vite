@@ -1,0 +1,451 @@
+import {
+  GREEN,
+  HOLE,
+  PINS,
+  centerlineAt,
+  heightAt,
+  surfaceAt,
+} from "./course";
+import type { Surface } from "./course";
+import { CLUBS, PUTTER } from "./clubs";
+import {
+  STEP,
+  makeBall,
+  speedForCarry,
+  speedForPutt,
+  stepBall,
+} from "./physics";
+import type { Vec } from "./physics";
+import { sounds } from "./sounds";
+
+export type Phase =
+  | "title"
+  | "aim"
+  | "power" // meter climbing, waiting for click two
+  | "accuracy" // meter falling, waiting for click three
+  | "flight"
+  | "result"
+  | "done";
+
+const MPH_TO_YPS = 0.4889;
+const METER_SPEED = 92; // percent per second
+const MAX_POWER = 110;
+const LATEST_CLICK = -14;
+const CLEAN_CONTACT = 1.6; // percent either side of the line
+const PUTT_SCALES = [10, 20, 40, 70, 120]; // feet
+const BEST_KEY = "one-hole-golf-best";
+
+const LIE_POWER: Record<Surface, number> = {
+  tee: 1,
+  fairway: 1,
+  fringe: 1,
+  green: 1,
+  rough: 0.88,
+  out: 0.88,
+  sand: 0.75,
+  water: 1,
+};
+
+function readBest() {
+  try {
+    return Number(localStorage.getItem(BEST_KEY)) || null;
+  } catch {
+    return null; // storage blocked
+  }
+}
+
+export function scoreName(strokes: number) {
+  if (strokes === 1) return "Hole in one!";
+  const names: Record<number, string> = {
+    [-2]: "Eagle!",
+    [-1]: "Birdie!",
+    0: "Par",
+    1: "Bogey",
+    2: "Double bogey",
+    3: "Triple bogey",
+  };
+  const diff = strokes - HOLE.par;
+  return names[diff] ?? `${diff} over par`;
+}
+
+/**
+ * The whole game as one plain object. The scene calls update() every frame and
+ * reads fields directly. The HUD re-renders when `version` changes.
+ */
+export class Game {
+  phase: Phase = "title";
+  version = 0;
+
+  ball = makeBall(0, 0);
+  cup = { x: GREEN.x, z: -GREEN.d };
+  wind: Vec = { x: 0, y: 0, z: 0 };
+  windMph = 0;
+
+  strokes = 0;
+  best = readBest();
+  club = 0;
+  aim = 0; // radians, 0 is straight up the hole, positive is right
+  turning = 0; // -1, 0 or 1 while an aim control is held
+  puttScale = 20;
+
+  meter = 0;
+  power = 0;
+  error: number | null = null;
+
+  message = "";
+  lastShot = "";
+  phaseTime = 0;
+  shotFrom = { x: 0, z: 0 };
+  trail: Vec[] = [];
+
+  private listeners = new Set<() => void>();
+  private leftover = 0;
+  private turnTime = 0;
+  private lastReport = 0;
+  private lastDry = { x: 0, z: 0 };
+
+  constructor() {
+    this.newRound();
+    this.phase = "title";
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private changed() {
+    this.version++;
+    this.listeners.forEach((listener) => listener());
+  }
+
+  private setPhase(phase: Phase) {
+    this.phase = phase;
+    this.phaseTime = 0;
+  }
+
+  get lie() {
+    return surfaceAt(this.ball.pos.x, this.ball.pos.z);
+  }
+
+  get putting() {
+    return this.club === PUTTER;
+  }
+
+  get pinYards() {
+    return Math.hypot(
+      this.cup.x - this.ball.pos.x,
+      this.cup.z - this.ball.pos.z
+    );
+  }
+
+  /** Full-power distance in yards from the current lie. */
+  get reach() {
+    if (this.putting) return this.puttScale / 3;
+    return CLUBS[this.club].carry * this.liePower(this.club);
+  }
+
+  private liePower(club: number) {
+    const lie = this.lie;
+    const wedge = CLUBS[club].carry < 100;
+    return lie === "sand" && wedge ? 0.9 : LIE_POWER[lie];
+  }
+
+  newRound() {
+    const pin = PINS[Math.floor(Math.random() * PINS.length)];
+    this.cup = { x: GREEN.x + pin[0], z: -(GREEN.d + pin[1]) };
+    this.windMph = Math.round(2 + Math.random() * 10);
+    const angle = Math.random() * Math.PI * 2;
+    this.wind = {
+      x: Math.sin(angle) * this.windMph * MPH_TO_YPS,
+      y: 0,
+      z: -Math.cos(angle) * this.windMph * MPH_TO_YPS,
+    };
+    this.ball = makeBall(0, 0);
+    this.strokes = 0;
+    this.lastShot = "";
+    this.setUpShot();
+  }
+
+  private setUpShot() {
+    const { x, z } = this.ball.pos;
+    const pin = this.pinYards;
+    const lie = this.lie;
+    this.setPhase("aim");
+    this.meter = 0;
+    this.power = 0;
+    this.error = null;
+    this.message = "";
+    this.trail = [];
+    this.shotFrom = { x, z };
+
+    if (lie === "green" || (lie === "fringe" && pin < 14)) {
+      this.club = PUTTER;
+    } else {
+      // The shortest club that gets there, or the longest one allowed.
+      this.club = this.longestClub;
+      for (let i = this.club; i < PUTTER; i++) {
+        if (CLUBS[i].carry * this.liePower(i) >= pin) this.club = i;
+      }
+    }
+    this.pickPuttScale();
+
+    let target = this.cup;
+    if (!this.putting && pin > this.reach + 25) {
+      target = centerlineAt(-z + this.reach);
+    }
+    this.aim = Math.atan2(target.x - x, -(target.z - z));
+    this.changed();
+  }
+
+  private get longestClub() {
+    const lie = this.lie;
+    if (lie === "tee") return 0;
+    return lie === "sand" ? 4 : 1;
+  }
+
+  private pickPuttScale() {
+    const feet = this.pinYards * 3 * 1.25;
+    this.puttScale =
+      PUTT_SCALES.find((scale) => scale >= feet) ??
+      PUTT_SCALES[PUTT_SCALES.length - 1];
+  }
+
+  /** +1 is a shorter club, -1 a longer one. */
+  changeClub(step: number) {
+    if (this.phase !== "aim") return;
+    const first = this.longestClub;
+    const count = CLUBS.length - first;
+    this.club = first + ((this.club - first + step + count) % count);
+    this.changed();
+  }
+
+  /** The one swing button: start, set power, set contact. */
+  press() {
+    switch (this.phase) {
+      case "title":
+        sounds.unlock();
+        this.setPhase("aim");
+        break;
+      case "aim":
+        sounds.unlock();
+        this.turning = 0;
+        this.setPhase("power");
+        break;
+      case "power":
+        if (this.meter < 3) return; // ignore a double click
+        this.power = this.meter;
+        this.setPhase("accuracy");
+        break;
+      case "accuracy":
+        if (this.error !== null || this.meter > this.power - 3) return;
+        this.error = this.meter;
+        break;
+      case "result":
+        if (this.phaseTime > 0.4) this.setUpShot();
+        return;
+      default:
+        return;
+    }
+    this.changed();
+  }
+
+  playAgain() {
+    if (this.phase === "done") this.newRound();
+  }
+
+  update(frame: number) {
+    const dt = Math.min(frame, 0.05);
+    this.phaseTime += dt;
+
+    switch (this.phase) {
+      case "aim":
+        this.turnTime = this.turning ? this.turnTime + dt : 0;
+        if (this.turning) {
+          const top = this.putting ? 0.09 : 0.28;
+          this.aim +=
+            this.turning * dt * Math.min(top, 0.03 + this.turnTime * 0.25);
+        }
+        break;
+      case "power":
+        this.meter += METER_SPEED * dt;
+        if (this.meter >= MAX_POWER) {
+          this.meter = this.power = MAX_POWER;
+          this.setPhase("accuracy");
+          this.changed();
+        }
+        break;
+      case "accuracy":
+        this.meter -= METER_SPEED * dt;
+        if (this.error === null && this.meter <= LATEST_CLICK) {
+          this.error = LATEST_CLICK;
+        }
+        if (this.error !== null && this.meter <= 0) this.hit();
+        break;
+      case "flight":
+        this.fly(dt);
+        break;
+      case "result":
+        if (this.phaseTime > 2.4) this.setUpShot();
+        break;
+    }
+  }
+
+  private hit() {
+    const club = CLUBS[this.club];
+    const { ball } = this;
+    // Clicking early leaves the face shut (left), late leaves it open (right).
+    const raw = this.error ?? 0;
+    const missed = Math.max(0, Math.abs(raw) - CLEAN_CONTACT) / 12;
+    let miss = -Math.sign(raw) * Math.min(1.2, missed) * club.difficulty;
+    if (this.power > 100) miss *= 1.5;
+    const lie = this.lie;
+    if (lie === "rough" || lie === "sand") miss *= 1.25;
+
+    const fraction = (this.power / 100) * (1 - Math.abs(miss) * 0.12);
+    let direction = this.aim;
+    let speed: number;
+    let launch = 0;
+    if (this.putting) {
+      speed = speedForPutt(this.reach * fraction);
+      direction += miss * 0.05;
+      ball.mode = "roll";
+    } else {
+      launch = (club.launch * Math.PI) / 180;
+      speed = speedForCarry(this.reach * fraction, launch, club.lift);
+      direction += miss * 0.05;
+      ball.mode = "air";
+    }
+    ball.lift = club.lift;
+    ball.curve = miss * 0.45;
+    ball.time = 0;
+    ball.bounces = 0;
+    ball.lastTree = -1;
+    ball.hitTree = false;
+    ball.vel = {
+      x: Math.sin(direction) * Math.cos(launch) * speed,
+      y: Math.sin(launch) * speed,
+      z: -Math.cos(direction) * Math.cos(launch) * speed,
+    };
+
+    this.strokes++;
+    this.leftover = 0;
+    this.lastReport = 0;
+    this.lastDry = { ...this.shotFrom };
+    this.lastShot =
+      Math.abs(raw) <= CLEAN_CONTACT
+        ? "Pure"
+        : `${raw > 0 ? "Early" : "Late"}, ${raw > 0 ? "left" : "right"}`;
+    if (this.putting) sounds.putt();
+    else sounds.hit(this.power / 100);
+    this.setPhase("flight");
+    this.changed();
+  }
+
+  private fly(dt: number) {
+    const { ball } = this;
+    this.leftover += dt;
+    while (
+      this.leftover >= STEP &&
+      (ball.mode === "air" || ball.mode === "roll")
+    ) {
+      this.leftover -= STEP;
+      const bounces = ball.bounces;
+      const inTree = ball.lastTree;
+      stepBall(ball, this.wind, this.cup);
+      if (ball.lastTree !== inTree) sounds.leaves();
+      if (ball.bounces > bounces && ball.bounces < 4) sounds.bounce();
+      const over = surfaceAt(ball.pos.x, ball.pos.z);
+      if (over !== "water" && over !== "out") {
+        this.lastDry = { x: ball.pos.x, z: ball.pos.z };
+      }
+    }
+    const last = this.trail[this.trail.length - 1];
+    if (
+      !last ||
+      Math.hypot(
+        ball.pos.x - last.x,
+        ball.pos.y - last.y,
+        ball.pos.z - last.z
+      ) > (this.putting ? 0.15 : 1)
+    ) {
+      this.trail.push({ ...ball.pos });
+    }
+    if (ball.mode !== "air" && ball.mode !== "roll") {
+      this.finishShot();
+    } else if (this.phaseTime - this.lastReport > 0.1) {
+      this.lastReport = this.phaseTime; // keeps the distance readout live
+      this.changed();
+    }
+  }
+
+  private finishShot() {
+    const { ball, shotFrom } = this;
+    if (ball.mode === "holed") {
+      sounds.holed();
+      this.message = scoreName(this.strokes);
+      if (!this.best || this.strokes < this.best) {
+        this.best = this.strokes;
+        try {
+          localStorage.setItem(BEST_KEY, String(this.best));
+        } catch {
+          // storage blocked, the best score just won't be remembered
+        }
+      }
+      this.setPhase("done");
+      this.changed();
+      return;
+    }
+
+    if (ball.mode === "water") {
+      sounds.splash();
+      this.strokes++;
+      this.message = "Water. One stroke penalty";
+      this.ball = this.dropNear(this.lastDry);
+    } else if (this.lie === "out") {
+      this.strokes++;
+      this.message = "Out of bounds. Replay with a penalty";
+      this.ball = makeBall(shotFrom.x, shotFrom.z);
+    } else {
+      const yards = Math.hypot(
+        ball.pos.x - shotFrom.x,
+        ball.pos.z - shotFrom.z
+      );
+      const left = this.pinYards;
+      this.message = this.putting
+        ? `${Math.max(1, Math.round(left * 3))} ft left`
+        : `${Math.round(yards)} yds, ${this.lie}`;
+    }
+    this.setPhase("result");
+    this.changed();
+  }
+
+  /** Walks back from the water toward the last shot until there's dry land. */
+  private dropNear(point: { x: number; z: number }) {
+    const dx = this.shotFrom.x - point.x;
+    const dz = this.shotFrom.z - point.z;
+    const length = Math.hypot(dx, dz);
+    for (let back = 2; back < length; back++) {
+      const x = point.x + (dx / length) * back;
+      const z = point.z + (dz / length) * back;
+      const surface = surfaceAt(x, z);
+      if (surface === "fairway" || surface === "rough" || surface === "fringe") {
+        return makeBall(x, z);
+      }
+    }
+    return makeBall(this.shotFrom.x, this.shotFrom.z);
+  }
+
+  /** Feet the cup sits above (positive) or below the ball. */
+  get rise() {
+    return (
+      (heightAt(this.cup.x, this.cup.z) -
+        heightAt(this.ball.pos.x, this.ball.pos.z)) *
+      3
+    );
+  }
+}
+
+export const game = new Game();
