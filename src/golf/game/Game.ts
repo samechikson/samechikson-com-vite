@@ -2,6 +2,7 @@ import {
   GREEN,
   HOLE,
   PINS,
+  TEE_CLUB,
   centerlineAt,
   heightAt,
   surfaceAt,
@@ -209,14 +210,22 @@ export class Game {
         if (CLUBS[i].carry * this.liePower(i) >= pin) this.club = i;
       }
     }
+    if (lie === "tee") {
+      this.club = CLUBS.findIndex((club) => club.name === TEE_CLUB);
+    }
     this.pickPuttScale();
+    this.aim = this.suggestedAim;
+    this.changed();
+  }
 
+  /** At the pin if the club gets there, otherwise up the middle. */
+  private get suggestedAim() {
+    const { x, z } = this.ball.pos;
     let target = this.cup;
-    if (!this.putting && pin > this.reach + 25) {
+    if (!this.putting && this.pinYards > this.reach + 25) {
       target = centerlineAt(-z + this.reach);
     }
-    this.aim = Math.atan2(target.x - x, -(target.z - z));
-    this.changed();
+    return Math.atan2(target.x - x, -(target.z - z));
   }
 
   private get longestClub() {
@@ -237,7 +246,10 @@ export class Game {
     if (this.phase !== "aim") return;
     const first = this.longestClub;
     const count = CLUBS.length - first;
+    // Keep up with the club until the player has aimed for themselves.
+    const following = this.aim === this.suggestedAim;
     this.club = first + ((this.club - first + step + count) % count);
+    if (following) this.aim = this.suggestedAim;
     this.changed();
   }
 
@@ -342,8 +354,7 @@ export class Game {
     ball.curve = miss * 0.45;
     ball.time = 0;
     ball.bounces = 0;
-    ball.lastTree = -1;
-    ball.hitTree = false;
+    ball.treesHit = [];
     ball.vel = {
       x: Math.sin(direction) * Math.cos(launch) * speed,
       y: Math.sin(launch) * speed,
@@ -374,9 +385,9 @@ export class Game {
     ) {
       this.leftover -= STEP;
       const bounces = ball.bounces;
-      const inTree = ball.lastTree;
+      const treesHit = ball.treesHit.length;
       stepBall(ball, this.wind, this.cup);
-      if (ball.lastTree !== inTree) sounds.leaves();
+      if (ball.treesHit.length > treesHit) sounds.leaves();
       if (ball.bounces > bounces && ball.bounces < 4) sounds.bounce();
       const over = surfaceAt(ball.pos.x, ball.pos.z);
       if (over !== "water" && over !== "out") {

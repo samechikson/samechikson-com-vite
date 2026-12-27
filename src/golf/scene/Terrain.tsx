@@ -7,7 +7,7 @@ import {
   CELL,
   COLS,
   GREEN,
-  LAKE,
+  PONDS,
   ROWS,
   WATER_LEVEL,
   heights,
@@ -89,7 +89,7 @@ function buildLand() {
           float blades = speckle(land * 9.0) - 0.5;
           diffuseColor.rgb *= 1.0 + blades * 0.3 * (1.0 - smoothstep(6.0, 26.0, away));
           // Putting grid: red is high, blue is low.
-          float onGreen = 1.0 - smoothstep(13.0, 16.0, distance(land, vec2(${GREEN.x.toFixed(1)}, ${GREEN.d.toFixed(1)})));
+          float onGreen = 1.0 - smoothstep(20.0, 24.0, distance(land, vec2(${GREEN.x.toFixed(1)}, ${GREEN.d.toFixed(1)})));
           vec2 cell = abs(fract(land) - 0.5);
           vec2 width = fwidth(land) * 0.6;
           float line = max(step(0.5 - width.x, cell.x), step(0.5 - width.y, cell.y));
@@ -136,19 +136,22 @@ function Terrain() {
   return (
     <>
       <mesh geometry={land.geometry} material={land.material} />
-      <mesh
-        material={water}
-        position={[LAKE.x, WATER_LEVEL, -LAKE.d]}
-        rotation={[-Math.PI / 2, 0, 0]}
-      >
-        <planeGeometry args={[78, 128]} />
-      </mesh>
+      {PONDS.map((pond, i) => (
+        <mesh
+          key={i}
+          material={water}
+          position={[pond.x, WATER_LEVEL, -pond.d]}
+          rotation={[-Math.PI / 2, 0, 0]}
+        >
+          <planeGeometry args={[pond.rd * 2.7, pond.rd * 2.7]} />
+        </mesh>
+      ))}
       <mesh
         material={beyond}
-        position={[30, -2.6, -226]}
+        position={[-10, -0.4, -196]}
         rotation={[-Math.PI / 2, 0, 0]}
       >
-        <ringGeometry args={[240, 1100, 40]} />
+        <circleGeometry args={[1100, 40]} />
       </mesh>
     </>
   );

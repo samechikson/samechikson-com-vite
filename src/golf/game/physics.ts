@@ -16,8 +16,8 @@ export type Ball = {
   curve: number;
   time: number;
   bounces: number;
-  lastTree: number;
-  hitTree: boolean;
+  /** Trees already hit. Each one only slows a shot once. */
+  treesHit: number[];
 };
 
 export const STEP = 1 / 240;
@@ -49,8 +49,7 @@ export function makeBall(x: number, z: number): Ball {
     curve: 0,
     time: 0,
     bounces: 0,
-    lastTree: -1,
-    hitTree: false,
+    treesHit: [],
   };
 }
 
@@ -84,7 +83,7 @@ function hitTrees(ball: Ball) {
   for (let i = 0; i < trees.length; i++) {
     const tree = trees[i];
     const h = (pos.y - tree.y) / tree.height;
-    if (h < 0 || h > 1 || i === ball.lastTree) continue;
+    if (h < 0 || h > 1 || ball.treesHit.includes(i)) continue;
     const reach =
       h < 0.2
         ? 0.35 // trunk
@@ -93,8 +92,7 @@ function hitTrees(ball: Ball) {
     const dz = pos.z - tree.z;
     const dist = Math.hypot(dx, dz);
     if (dist > reach) continue;
-    ball.lastTree = i;
-    ball.hitTree = true;
+    ball.treesHit.push(i);
     ball.lift = 0;
     const flat = Math.hypot(vel.x, vel.z);
     vel.x = vel.x * 0.22 + (dx / (dist || 1)) * flat * 0.12;

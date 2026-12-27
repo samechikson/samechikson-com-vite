@@ -1,7 +1,16 @@
 // Paints the hole from above. The terrain uses it as a texture and the HUD
 // uses the same canvas as its course map.
 
-import { BOUNDS, GREEN, seededRandom, surfaceAt, trees } from "../game/course";
+import {
+  BOUNDS,
+  DRY_PATCHES,
+  GREEN,
+  PATHS,
+  isMown,
+  seededRandom,
+  surfaceAt,
+  trees,
+} from "../game/course";
 import type { Surface } from "../game/course";
 
 type RGB = [number, number, number];
@@ -36,7 +45,8 @@ function paint(
     const d = minD + depth - (py + 0.5) / perYard;
     for (let px = 0; px < canvas.width; px++) {
       const x = minX + (px + 0.5) / perYard;
-      const surface = surfaceAt(x, -d);
+      let surface = surfaceAt(x, -d);
+      if (surface === "out" && isMown(x, d)) surface = "fairway";
       const color = COLORS[surface];
       let shade = 1 + (random() - 0.5) * (surface === "rough" ? 0.16 : 0.07);
       // Mowing patterns: bands on the fairway, checks on the green.
@@ -80,6 +90,38 @@ const course = paint(
   BOUNDS.maxD - BOUNDS.minD,
   MAP_SCALE
 );
+{
+  const { context } = course;
+  const at = (x: number, d: number): [number, number] => [
+    (x - BOUNDS.minX) * MAP_SCALE,
+    (BOUNDS.maxD - d) * MAP_SCALE,
+  ];
+  for (const { x, d, rx, rd, rot } of DRY_PATCHES) {
+    for (const size of [1, 0.75, 0.5]) {
+      context.fillStyle = "rgba(168, 150, 92, 0.2)";
+      context.beginPath();
+      const [px, py] = at(x, d);
+      context.ellipse(
+        px,
+        py,
+        rx * size * MAP_SCALE,
+        rd * size * MAP_SCALE,
+        rot,
+        0,
+        Math.PI * 2
+      );
+      context.fill();
+    }
+  }
+  context.strokeStyle = "#cfc6ad";
+  context.lineWidth = 2.5 * MAP_SCALE;
+  context.lineJoin = context.lineCap = "round";
+  for (const path of PATHS) {
+    context.beginPath();
+    path.forEach(([x, d]) => context.lineTo(...at(x, d)));
+    context.stroke();
+  }
+}
 // Baked tree shadows, falling away from the sun.
 course.context.fillStyle = "rgba(10, 34, 20, 0.45)";
 for (const tree of trees) {
@@ -89,8 +131,8 @@ for (const tree of trees) {
   course.context.ellipse(
     px + tree.radius,
     py - tree.radius * 0.5,
-    tree.radius * 2.1,
-    tree.radius * 1.3,
+    tree.radius * 1.2,
+    tree.radius * 0.9,
     -0.45,
     0,
     Math.PI * 2

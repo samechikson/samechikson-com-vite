@@ -86,7 +86,7 @@ function Meter() {
   );
 }
 
-const MAP_CROP = { minX: -75, maxX: 135, minD: -20, maxD: 430 };
+const MAP_CROP = { minX: -88, maxX: 72, minD: -20, maxD: 395 };
 const MAP_SCALE = 0.4;
 const MAP_WIDTH = (MAP_CROP.maxX - MAP_CROP.minX) * MAP_SCALE;
 const MAP_HEIGHT = (MAP_CROP.maxD - MAP_CROP.minD) * MAP_SCALE;
@@ -314,6 +314,11 @@ function Hud() {
             <li>Click again to set the power</li>
             <li>Click on the red line for a straight shot</li>
           </ol>
+          <p>
+            Hole {HOLE.number}, {HOLE.place}
+            <br />
+            Par {HOLE.par}, {HOLE.yards} yards
+          </p>
           <p className="keys">Keys: space to swing, arrows to aim and change club</p>
           {game.best && <p>Your best: {game.best}</p>}
         </div>

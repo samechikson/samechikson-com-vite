@@ -22,9 +22,12 @@ const pineTexture = pixelTexture(32, 64, (context) => {
 const leafTexture = pixelTexture(48, 48, (context) => {
   const random = seededRandom(11);
   context.fillStyle = "#55402c";
-  context.fillRect(22, 30, 5, 18);
+  context.fillRect(22, 34, 4, 14);
   const greens = ["#23501f", "#316526", "#417b2f", "#5c9540"];
   const clumps = [
+    [15, 31, 9],
+    [33, 31, 9],
+    [24, 32, 8],
     [24, 13, 12],
     [13, 21, 10],
     [35, 21, 10],
@@ -93,7 +96,7 @@ function Trees() {
         group.length
       );
       group.forEach((tree, i) => {
-        const width = tree.height * (kind === 0 ? 0.55 : 1);
+        const width = tree.radius * (kind === 0 ? 2.5 : 2.3);
         turn.position.set(tree.x, tree.y, tree.z);
         turn.rotation.y = (i * 2.4) % Math.PI;
         turn.scale.set(width, tree.height, width);
