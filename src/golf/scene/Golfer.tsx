@@ -34,27 +34,37 @@ function join(
   mesh.quaternion.setFromUnitVectors(UP, between.divideScalar(length || 1));
 }
 
+/** How far back the club goes for a point on the meter, from 0 to 1. */
+function backswing(meter: number) {
+  if (game.putting) return 0.42 * Math.sin((meter / 110) * (Math.PI / 2));
+  return Math.sin(Math.min(1, meter / 90) * (Math.PI / 2));
+}
+
 /**
  * Where the swing is: 0 at address, -1 at the top, +1 at the finish. The
- * backswing follows the meter, so the club reaches the ball at zero.
+ * backswing follows the meter. The downswing is timed to meet the ball at the
+ * moment it leaves, speeding up into it, and the follow-through carries that
+ * speed on and slows into the finish.
  */
 function swingPosition() {
-  const { phase, meter, power, phaseTime } = game;
-  const size = game.putting ? 0.18 + 0.3 * (power / 100) : 1;
-  if (phase === "power") {
-    return -(game.putting ? 0.18 + 0.3 * (meter / 100) : 1) *
-      Math.min(1, meter / 85);
-  }
+  const { phase, meter, power, putting, sinceHit } = game;
+  if (phase === "power") return -backswing(meter);
   if (phase === "accuracy") {
-    const top = -size * Math.min(1, power / 85);
-    const start = power * 0.45;
-    if (meter > start) return top;
-    return top * Math.max(0, meter / start) ** 1.4;
+    const { impactAt, meterSpeed } = game;
+    const duration = Math.min(
+      putting ? 0.5 : 0.42,
+      (power - impactAt) / meterSpeed
+    );
+    const left = (meter - impactAt) / meterSpeed;
+    const t = Math.min(1, Math.max(0, 1 - left / duration));
+    return -backswing(power) * (1 - t * t);
   }
   if (phase === "flight" || phase === "result" || phase === "done") {
-    const end = size * (game.putting ? 1 : 0.35 + 0.65 * (power / 100));
-    const t = phase === "flight" ? Math.min(1, phaseTime / 0.4) : 1;
-    return end * (1 - (1 - t) ** 2);
+    const end = putting
+      ? backswing(power) * 1.15
+      : 0.35 + 0.65 * Math.min(1, power / 100);
+    const t = Math.min(1, sinceHit / (putting ? 0.8 : 1.1));
+    return end * (1 - (1 - t) ** (putting ? 3 : 4));
   }
   return 0;
 }

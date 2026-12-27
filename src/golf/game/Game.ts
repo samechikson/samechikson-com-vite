@@ -30,9 +30,9 @@ export type Phase =
 const MPH_TO_YPS = 0.4889;
 const METER_SPEED = 92; // percent per second
 const MAX_POWER = 110;
-const LATEST_CLICK = -14;
 const CLEAN_CONTACT = 1.6; // percent either side of the line
-const PUTT_SCALES = [10, 20, 40, 70, 120]; // feet
+const PUTT_SCALES = [5, 10, 20, 40, 70, 120]; // feet
+const PUTT_PAST = 0.35; // yards, so a putt hit to the pin mark gets there
 const BEST_KEY = "one-hole-golf-best";
 
 const LIE_POWER: Record<Surface, number> = {
@@ -95,6 +95,7 @@ export class Game {
   message = "";
   lastShot = "";
   phaseTime = 0;
+  sinceHit = 0;
   shotFrom = { x: 0, z: 0 };
   trail: Vec[] = [];
 
@@ -139,6 +140,24 @@ export class Game {
       this.cup.x - this.ball.pos.x,
       this.cup.z - this.ball.pos.z
     );
+  }
+
+  /**
+   * Percent per second. Putts run slower, paced so the marker takes over a
+   * second to reach the pin however short the putt is.
+   */
+  get meterSpeed() {
+    if (!this.putting) return METER_SPEED;
+    const pin = (this.pinYards / this.reach) * 100;
+    return Math.min(60, Math.max(20, pin / 1.3));
+  }
+
+  /**
+   * Where on the meter the club meets the ball: just past the line, so there
+   * is time to click late without the golfer having to wait.
+   */
+  get impactAt() {
+    return this.putting ? -7 : -14;
   }
 
   /** Full-power distance in yards from the current lie. */
@@ -259,6 +278,7 @@ export class Game {
   update(frame: number) {
     const dt = Math.min(frame, 0.05);
     this.phaseTime += dt;
+    this.sinceHit += dt;
 
     switch (this.phase) {
       case "aim":
@@ -270,7 +290,7 @@ export class Game {
         }
         break;
       case "power":
-        this.meter += METER_SPEED * dt;
+        this.meter += this.meterSpeed * dt;
         if (this.meter >= MAX_POWER) {
           this.meter = this.power = MAX_POWER;
           this.setPhase("accuracy");
@@ -278,11 +298,11 @@ export class Game {
         }
         break;
       case "accuracy":
-        this.meter -= METER_SPEED * dt;
-        if (this.error === null && this.meter <= LATEST_CLICK) {
-          this.error = LATEST_CLICK;
+        this.meter -= this.meterSpeed * dt;
+        if (this.meter <= this.impactAt) {
+          this.error ??= this.impactAt;
+          this.hit();
         }
-        if (this.error !== null && this.meter <= 0) this.hit();
         break;
       case "flight":
         this.fly(dt);
@@ -309,7 +329,7 @@ export class Game {
     let speed: number;
     let launch = 0;
     if (this.putting) {
-      speed = speedForPutt(this.reach * fraction);
+      speed = speedForPutt(this.reach * fraction + PUTT_PAST);
       direction += miss * 0.05;
       ball.mode = "roll";
     } else {
@@ -340,6 +360,7 @@ export class Game {
         : `${raw > 0 ? "Early" : "Late"}, ${raw > 0 ? "left" : "right"}`;
     if (this.putting) sounds.putt();
     else sounds.hit(this.power / 100);
+    this.sinceHit = 0;
     this.setPhase("flight");
     this.changed();
   }

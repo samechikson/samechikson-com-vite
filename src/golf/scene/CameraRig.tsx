@@ -5,7 +5,7 @@ import { game } from "../game/Game";
 import { WATER_LEVEL, heightAt } from "../game/course";
 import type { Phase } from "../game/Game";
 
-const WATCH_TIME = 1.1; // seconds behind the golfer before the camera cuts
+const WATCH_TIME = 1.4; // seconds behind the golfer before the camera cuts
 
 function CameraRig() {
   const state = useMemo(

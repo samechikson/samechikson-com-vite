@@ -74,6 +74,12 @@ function Meter() {
             style={{ left: meterLeft(game.power) }}
           />
         )}
+        {game.error !== null && (
+          <div
+            className="meter-locked"
+            style={{ left: meterLeft(game.error) }}
+          />
+        )}
         <div className="meter-marker" ref={marker} />
       </div>
     </div>
