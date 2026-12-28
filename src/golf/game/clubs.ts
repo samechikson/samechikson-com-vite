@@ -26,4 +26,20 @@ export const CLUBS: Club[] = [
   { name: "Putter", short: "PT", carry: 0, launch: 0, lift: 0, difficulty: 0.5 },
 ];
 
+/**
+ * A punch: lower and shorter than a full swing, with little spin, so it stays
+ * under the branches and runs out. Wedges have too much loft for one.
+ */
+export function punched(club: Club): Club {
+  return {
+    ...club,
+    carry: club.carry * 0.7,
+    launch: 5 + club.launch * 0.12,
+    lift: club.lift * 0.45,
+    difficulty: club.difficulty * 0.7,
+  };
+}
+
+export const canPunch = (club: Club) => club.carry >= 100;
+
 export const PUTTER = CLUBS.length - 1;

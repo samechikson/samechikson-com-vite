@@ -1,7 +1,7 @@
 import { HOLE, heightAt, lineTarget, loadHole, surfaceAt } from "./course";
 import { LAYOUTS } from "./holes";
 import type { Surface } from "./course";
-import { CLUBS, PUTTER } from "./clubs";
+import { CLUBS, PUTTER, canPunch, punched } from "./clubs";
 import {
   STEP,
   makeBall,
@@ -90,6 +90,7 @@ export class Game {
   scores: (number | null)[] = LAYOUTS.map(() => null);
   best = readBest(); // over a full round
   club = 0;
+  punch = false;
   aim = 0; // radians, 0 is straight up the hole, positive is right
   turning = 0; // -1, 0 or 1 while an aim control is held
   puttScale = 20;
@@ -149,13 +150,15 @@ export class Game {
   }
 
   /**
-   * Percent per second. Putts run slower, paced so the marker takes over a
-   * second to reach the pin however short the putt is.
+   * Percent per second. Putts and short shots run slower, paced so the marker
+   * takes over a second to reach the pin however close it is.
    */
   get meterSpeed() {
-    if (!this.putting) return METER_SPEED;
     const pin = (this.pinYards / this.reach) * 100;
-    return Math.min(60, Math.max(20, pin / 1.3));
+    if (this.putting) return Math.min(60, Math.max(20, pin / 1.3));
+    if (pin >= 100) return METER_SPEED;
+    const seconds = 1.5 - 0.4 * (pin / 100);
+    return Math.min(METER_SPEED, Math.max(14, pin / seconds));
   }
 
   /**
@@ -163,13 +166,24 @@ export class Game {
    * is time to click late without the golfer having to wait.
    */
   get impactAt() {
-    return this.putting ? -7 : -14;
+    if (this.putting) return -7;
+    return -Math.max(6, (14 * this.meterSpeed) / METER_SPEED);
   }
 
   /** Full-power distance in yards from the current lie. */
   get reach() {
     if (this.putting) return this.puttScale / 3;
-    return CLUBS[this.club].carry * this.liePower(this.club);
+    return this.swinging.carry * this.liePower(this.club);
+  }
+
+  /** The club in hand, as it behaves for the shot that's chosen. */
+  private get swinging() {
+    const club = CLUBS[this.club];
+    return this.punch ? punched(club) : club;
+  }
+
+  get canPunch() {
+    return canPunch(CLUBS[this.club]);
   }
 
   /** Percent of full power the lie allows. */
@@ -249,6 +263,7 @@ export class Game {
     this.message = "";
     this.trail = [];
     this.shotFrom = { x, z };
+    this.punch = false;
 
     if (lie === "green" || (lie === "fringe" && pin < 14)) {
       this.club = PUTTER;
@@ -298,6 +313,15 @@ export class Game {
     // Keep up with the club until the player has aimed for themselves.
     const following = this.aim === this.suggestedAim;
     this.club = first + ((this.club - first + step + count) % count);
+    if (!this.canPunch) this.punch = false;
+    if (following) this.aim = this.suggestedAim;
+    this.changed();
+  }
+
+  choosePunch(punch: boolean) {
+    if (this.phase !== "aim" || (punch && !this.canPunch)) return;
+    const following = this.aim === this.suggestedAim;
+    this.punch = punch;
     if (following) this.aim = this.suggestedAim;
     this.changed();
   }
@@ -384,7 +408,7 @@ export class Game {
   }
 
   private hit() {
-    const club = CLUBS[this.club];
+    const club = this.swinging;
     const { ball } = this;
     // Clicking early leaves the face shut (left), late leaves it open (right).
     const raw = this.error ?? 0;
@@ -409,7 +433,7 @@ export class Game {
       ball.mode = "air";
     }
     ball.lift = club.lift;
-    ball.curve = miss * 0.45;
+    ball.curve = miss * (this.punch ? 0.25 : 0.45);
     ball.time = 0;
     ball.bounces = 0;
     ball.treesHit = [];

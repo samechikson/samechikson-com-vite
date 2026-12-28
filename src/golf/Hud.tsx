@@ -243,6 +243,20 @@ function Controls() {
   const club = CLUBS[game.club];
   return (
     <div className="controls">
+      {!game.putting && (
+        <div className="shots" role="group" aria-label="Kind of shot">
+          {[false, true].map((punch) => (
+            <button
+              key={String(punch)}
+              aria-pressed={game.punch === punch}
+              disabled={!aiming || (punch && !game.canPunch)}
+              onClick={() => game.choosePunch(punch)}
+            >
+              {punch ? "Punch" : "Normal"}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="club">
         <ClubIcon />
         <button
@@ -319,6 +333,9 @@ function useKeyboard() {
           break;
         case "ArrowDown":
           game.changeClub(1);
+          break;
+        case "KeyP":
+          game.choosePunch(!game.punch);
           break;
         default:
           return;
@@ -425,7 +442,7 @@ function Hud() {
               </button>
             ))}
           </div>
-          <p className="keys">Keys: space to swing, arrows to aim and change club</p>
+          <p className="keys">Keys: space to swing, arrows to aim and change club, P to punch</p>
           {game.best && <p>Your best round: {game.best}</p>}
         </div>
       </main>

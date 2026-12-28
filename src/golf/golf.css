@@ -312,6 +312,7 @@ a {
 }
 
 .controls {
+  position: relative;
   display: grid;
   grid-template-columns: 270px 1fr auto 120px;
   align-items: center;
@@ -355,6 +356,34 @@ a {
 .buttons .swing {
   width: 164px;
   padding: 0 4px;
+  text-shadow: none;
+}
+
+/* Sits on top of the bar, clear of the golfer. */
+.shots {
+  position: absolute;
+  right: 16px;
+  bottom: calc(100% + 12px);
+  display: flex;
+}
+
+.shots button {
+  padding: 0 14px;
+  text-transform: uppercase;
+}
+
+.shots button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.shots button:last-child {
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+}
+
+.shots [aria-pressed="true"] {
+  background: linear-gradient(#cbe68b, #8dbb3b 50%, #7aa82c 51%, #9cc84a);
+  color: var(--ink);
   text-shadow: none;
 }
 

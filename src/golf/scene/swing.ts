@@ -56,7 +56,6 @@ const ADDRESS = 91;
 const TOP = 120;
 const IMPACT = 135.3;
 const FPS = 60 / 1.15; // a touch slower than life, so it reads on screen
-const DOWNSWING = (IMPACT - TOP) / FPS;
 
 /** Where each value sits in a pose. */
 export const AT = {
@@ -105,9 +104,14 @@ function poseAt(frame: number, out: number[]) {
 
 /** How much of a full backswing a shot of this power takes. */
 const turnFor = (power: number) =>
-  Math.sin(Math.min(1, power / 90) * (Math.PI / 2));
+  Math.min(1, power / 90) ** 0.85 * (game.punch ? 0.8 : 1);
 
-const reversed = new Array<number>(POSE_SIZE).fill(0);
+/** Short shots are swung slower as well as shorter. */
+const paceFor = (power: number) =>
+  FPS * THREE.MathUtils.lerp(0.5, 1, THREE.MathUtils.smoothstep(power, 15, 80));
+
+const from = new Array<number>(POSE_SIZE).fill(0);
+const impact = new Array<number>(POSE_SIZE).fill(0);
 
 /**
  * Fills in the golfer's pose for this moment of a full shot. The backswing
@@ -122,31 +126,32 @@ export function fullSwing(out: number[]) {
   } else if (phase === "accuracy") {
     const total = (power - game.impactAt) / game.meterSpeed;
     const left = (meter - game.impactAt) / game.meterSpeed;
-    const down = Math.min(DOWNSWING, total * 0.6);
+    const down = Math.min((IMPACT - TOP) / paceFor(power), total * 0.6);
     const turn = turnFor(power);
     if (left > down) {
       const more = THREE.MathUtils.smoothstep((total - left) / (total - down), 0, 1);
       poseAt(ADDRESS + (TOP - ADDRESS) * turn * (0.85 + 0.15 * more), out);
       return;
     }
-    // A short swing has no real top to come down from, so it retraces the
-    // backswing first and joins the downswing on the way to the ball.
+    // A short swing never gets to the top, so it goes straight from where it
+    // stopped to the ball. A longer one takes on more of the real downswing.
     const t = 1 - Math.max(0, left) / down;
     poseAt(TOP + (IMPACT - TOP) * t, out);
-    const full = Math.max(
-      turn ** 3 * THREE.MathUtils.smoothstep(t, 0, 0.25),
-      THREE.MathUtils.smoothstep(t, 0, 1)
-    );
-    if (full < 1) {
-      poseAt(ADDRESS + (TOP - ADDRESS) * turn * (1 - t * t), reversed);
+    const real = turn ** 3 * THREE.MathUtils.smoothstep(t, 0, 0.25);
+    if (turn < 1) {
+      poseAt(ADDRESS + (TOP - ADDRESS) * turn, from);
+      poseAt(IMPACT, impact);
       for (let i = 0; i < POSE_SIZE; i++) {
-        out[i] = reversed[i] + (out[i] - reversed[i]) * full;
+        const short = from[i] + (impact[i] - from[i]) * t ** 1.8;
+        out[i] = short + (out[i] - short) * real;
       }
     }
   } else if (phase === "flight" || phase === "result" || phase === "done") {
-    // Real speed off the ball, easing into a finish that suits the power.
-    const length = 2 + 33 * Math.min(1, power / 100) ** 1.6;
-    const t = Math.min(1, (sinceHit * FPS) / length / 1.5);
+    // Picks up at the speed of the downswing, easing into a finish that suits the power.
+    // A punch holds off low.
+    const length =
+      (1.2 + 33.8 * Math.min(1, power / 100) ** 2.4) * (game.punch ? 0.17 : 1);
+    const t = Math.min(1, (sinceHit * paceFor(power)) / length / 1.5);
     poseAt(IMPACT + length * (1 - (1 - t) ** 1.5), out);
   } else {
     poseAt(ADDRESS, out);
