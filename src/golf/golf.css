@@ -359,29 +359,55 @@ a {
   text-shadow: none;
 }
 
-/* Sits on top of the bar, clear of the golfer. */
-.shots {
+/* The ball dial and the punch button, on top of the bar at the right. */
+.shot {
+  --dial: 136px;
   position: absolute;
-  right: 16px;
-  bottom: calc(100% + 12px);
+  right: 12px;
+  bottom: 100%;
   display: flex;
-  gap: 6px;
+  flex-direction: column;
+  align-items: center;
+  width: var(--dial);
 }
 
-.shots button {
-  width: 104px;
-  padding: 2px 0 4px;
-  line-height: 1;
+.shot p {
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.dial {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: var(--dial);
+  height: var(--dial);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.dial:active {
+  cursor: grabbing;
+}
+
+.dial.locked {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* Tucks under the dial like a tab. */
+.shot button {
+  width: 100px;
+  margin-top: -14px;
+  padding: 12px 0 0;
+  min-height: 52px;
+  border-bottom: 0;
+  border-radius: 0;
   text-transform: uppercase;
 }
 
-.shots small {
-  display: block;
-  font-size: 13px;
-  opacity: 0.75;
-}
-
-.shots .chosen {
+.shot .chosen {
   background: linear-gradient(#cbe68b, #8dbb3b 50%, #7aa82c 51%, #9cc84a);
   color: var(--ink);
   text-shadow: none;
@@ -507,10 +533,6 @@ a {
 }
 
 @media (max-width: 760px) {
-  .shots {
-    flex-direction: column;
-  }
-
   .buttons button {
     min-width: 56px;
     min-height: 56px;
@@ -529,12 +551,15 @@ a {
   }
 }
 
+/* Small phones, where the dial would reach the sound button. */
+@media (max-height: 700px) {
+  .shot {
+    --dial: 112px;
+  }
+}
+
 /* Phones on their side: one row of controls and no map. */
 @media (max-height: 480px) {
-  .shots {
-    flex-direction: row;
-  }
-
   .map {
     display: none;
   }
@@ -547,6 +572,10 @@ a {
   .controls > * {
     grid-row: 1;
     grid-column: auto;
+  }
+
+  .controls > .shot {
+    grid-row: auto;
   }
 
   .club svg {

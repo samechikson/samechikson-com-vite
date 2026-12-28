@@ -34,17 +34,8 @@ const PUTT_SCALES = [5, 10, 20, 40, 70, 120]; // feet
 const PUTT_PAST = 0.35; // yards, so a putt hit to the pin mark gets there
 const BEST_KEY = "golf-best-round";
 
-/** Which way the ball bends. The golfer is right-handed. */
-export const SHAPES = ["straight", "fade", "draw"] as const;
-export const SPINS = ["normal", "more", "less"] as const;
-export type Shape = (typeof SHAPES)[number];
-export type Spin = (typeof SPINS)[number];
-
-const BEND: Record<Shape, number> = { straight: 0, fade: 0.4, draw: -0.4 };
-// A fade lands softer than a draw, which runs.
-const SHAPE_SPIN: Record<Shape, number> = { straight: 1, fade: 1.08, draw: 0.9 };
-const SPIN: Record<Spin, number> = { normal: 1, more: 1.35, less: 0.6 };
-const MORE_SPIN_CARRY = 0.96; // it climbs instead of going forward
+const BEND = 0.4; // tilt of the spin for a full fade or draw, in radians
+const MORE_SPIN_CARRY = 0.04; // carry lost, as it climbs instead of going on
 const ROUGH_SPIN = 0.45; // grass between the club and the ball
 
 /** Backspin per yard a second of ball speed, worked out once for each club. */
@@ -129,8 +120,10 @@ export class Game {
   best = readBest(); // over a full round
   club = 0;
   punch = false;
-  shape: Shape = "straight";
-  spin: Spin = "normal";
+  /** -1 is a full draw, 1 a full fade. The golfer is right-handed. */
+  bend = 0;
+  /** -1 is as little backspin as possible, 1 as much. */
+  spin = 0;
   aim = 0; // radians, 0 is straight up the hole, positive is right
   turning = 0; // -1, 0 or 1 while an aim control is held
   puttScale = 20;
@@ -213,7 +206,7 @@ export class Game {
   /** Full-power distance in yards from the current lie. */
   get reach() {
     if (this.putting) return this.puttScale / 3;
-    const spin = this.spin === "more" ? MORE_SPIN_CARRY : 1;
+    const spin = 1 - MORE_SPIN_CARRY * Math.max(0, this.spin);
     return this.swinging.carry * this.liePower(this.club) * spin;
   }
 
@@ -227,13 +220,14 @@ export class Game {
   private strikeAt(fraction: number): Strike {
     const club = this.swinging;
     const lie = this.lie;
-    let spin = SPIN[this.spin] * SHAPE_SPIN[this.shape];
+    let spin = 1 + this.spin * (this.spin > 0 ? 0.35 : 0.4);
+    spin *= 1 + this.bend * 0.09; // a fade lands softer than a draw, which runs
     if (lie === "rough" || lie === "out") spin *= ROUGH_SPIN;
     spin *= 0.6 + 0.4 * Math.min(1, fraction / 0.7); // chips spin less
     return {
       launch: (club.launch * Math.PI) / 180,
       spinRate: spinRate(club) * spin,
-      curve: BEND[this.shape],
+      curve: BEND * this.bend,
     };
   }
 
@@ -244,8 +238,8 @@ export class Game {
    * on the aim line, so a fade or a draw starts off to one side.
    */
   get flight() {
-    const { club, punch, shape, spin, lie, aim } = this;
-    const key = [club, punch, shape, spin, lie, this.reach].join();
+    const { club, punch, bend, spin, lie, aim } = this;
+    const key = [club, punch, bend, spin, lie, this.reach].join();
     if (key !== this.preview.key) {
       const shot = this.strikeAt(1);
       this.preview = { key, path: flightPath(shot, speedForCarry(this.reach, shot)) };
@@ -342,8 +336,8 @@ export class Game {
     this.trail = [];
     this.shotFrom = { x, z };
     this.punch = false;
-    this.shape = "straight";
-    this.spin = "normal";
+    this.bend = 0;
+    this.spin = 0;
 
     if (lie === "green" || (lie === "fringe" && pin < 14)) {
       this.club = PUTTER;
@@ -402,15 +396,15 @@ export class Game {
     if (this.canPunch) this.choose({ punch: !this.punch });
   }
 
-  nextShape() {
-    this.choose({ shape: SHAPES[(SHAPES.indexOf(this.shape) + 1) % 3] });
+  /** Where the target sits on the ball: right to fade, low for more spin. */
+  strikeBall(bend: number, spin: number) {
+    const far = Math.max(1, Math.hypot(bend, spin)); // it stays on the ball
+    bend /= far;
+    spin /= far;
+    if (bend !== this.bend || spin !== this.spin) this.choose({ bend, spin });
   }
 
-  nextSpin() {
-    this.choose({ spin: SPINS[(SPINS.indexOf(this.spin) + 1) % 3] });
-  }
-
-  private choose(shot: { punch?: boolean; shape?: Shape; spin?: Spin }) {
+  private choose(shot: { punch?: boolean; bend?: number; spin?: number }) {
     if (this.phase !== "aim" || this.putting) return;
     const following = this.aim === this.suggestedAim;
     Object.assign(this, shot);
