@@ -6,6 +6,7 @@ import golfIcon from "../../static/icons/golf-icon.svg";
 import resumeIcon from "../../static/icons/resume-icon.svg";
 import linkedinIcon from "../../static/icons/linkedin-icon.svg";
 import behanceIcon from "../../static/icons/behance-icon.svg";
+import golfGameIcon from "../../static/icons/golf-game-icon.svg";
 
 type Props = {};
 function Sidepanel({}: Props) {
@@ -72,6 +73,9 @@ function Sidepanel({}: Props) {
               className="tooltip"
             >
               <img width={32} src={behanceIcon} alt="Behance Icon" />
+            </a>
+            <a href="/golf/" title="Play three holes of golf" className="tooltip">
+              <img width={32} src={golfGameIcon} alt="Golf Game Icon" />
             </a>
           </div>
         </div>

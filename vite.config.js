@@ -12,6 +12,12 @@ export default {
     outDir: "../dist", // Output in the dist/ folder
     emptyOutDir: true, // Empty the folder first
     sourcemap: true, // Add sourcemap
+    rollupOptions: {
+      input: {
+        main: "src/index.html",
+        golf: "src/golf/index.html", // Served at /golf/
+      },
+    },
   },
   plugins: [
     restart({ restart: ["../static/**"] }), // Restart server on static file change

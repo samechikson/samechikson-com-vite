@@ -1,0 +1,315 @@
+// The hole being played: its land, surfaces and trees, worked out from a layout
+// in holes.ts. The exports marked `let` change when loadHole() runs.
+
+import { LAYOUTS, smoothstep } from "./holes";
+import type { Ellipse, Layout, Point } from "./holes";
+
+export type Surface =
+  | "tee"
+  | "fairway"
+  | "rough"
+  | "fringe"
+  | "green"
+  | "sand"
+  | "water"
+  | "out";
+
+export const CELL = 2;
+export const WATER_LEVEL = -2.2;
+const OUT_OF_BOUNDS = 75; // yards from the line of play
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+type Shape = {
+  points: Point[];
+  minX: number;
+  maxX: number;
+  minD: number;
+  maxD: number;
+};
+
+/** Rounds the corners of an outline and notes its extent. */
+function outline(corners: Point[], rounds = 2): Shape {
+  let points = corners;
+  for (let i = 0; i < rounds; i++) {
+    points = points.flatMap(([ax, ad], j) => {
+      const [bx, bd] = points[(j + 1) % points.length];
+      return [
+        [ax * 0.75 + bx * 0.25, ad * 0.75 + bd * 0.25],
+        [ax * 0.25 + bx * 0.75, ad * 0.25 + bd * 0.75],
+      ] as Point[];
+    });
+  }
+  const xs = points.map((p) => p[0]);
+  const ds = points.map((p) => p[1]);
+  return {
+    points,
+    minX: Math.min(...xs),
+    maxX: Math.max(...xs),
+    minD: Math.min(...ds),
+    maxD: Math.max(...ds),
+  };
+}
+
+function inside({ points, minX, maxX, minD, maxD }: Shape, x: number, d: number) {
+  if (x < minX || x > maxX || d < minD || d > maxD) return false;
+  let result = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [ax, ad] = points[i];
+    const [bx, bd] = points[j];
+    if (ad > d !== bd > d && x < ((bx - ax) * (d - ad)) / (bd - ad) + ax) {
+      result = !result;
+    }
+  }
+  return result;
+}
+
+function segmentDistance(a: Point, b: Point, x: number, d: number) {
+  const vx = b[0] - a[0];
+  const vd = b[1] - a[1];
+  const along = ((x - a[0]) * vx + (d - a[1]) * vd) / (vx * vx + vd * vd);
+  const t = Math.min(1, Math.max(0, along));
+  return Math.hypot(x - a[0] - vx * t, d - a[1] - vd * t);
+}
+
+/** Yards from the edge of a shape: negative inside, capped at `far` outside. */
+function edgeDistance(shape: Shape, x: number, d: number, far: number) {
+  if (
+    x < shape.minX - far ||
+    x > shape.maxX + far ||
+    d < shape.minD - far ||
+    d > shape.maxD + far
+  ) {
+    return far;
+  }
+  let best = Infinity;
+  const { points } = shape;
+  for (let i = 0; i < points.length; i++) {
+    const next = points[(i + 1) % points.length];
+    best = Math.min(best, segmentDistance(points[i], next, x, d));
+  }
+  return inside(shape, x, d) ? -best : Math.min(best, far);
+}
+
+/** 0 at the middle of the ellipse, 1 on its edge. */
+function ellipseDistance(e: Ellipse, x: number, d: number) {
+  const dx = x - e.x;
+  const dd = d - e.d;
+  const c = Math.cos(e.rot);
+  const s = Math.sin(e.rot);
+  return Math.hypot((dx * c + dd * s) / e.rx, (dd * c - dx * s) / e.rd);
+}
+
+function lineDistance(x: number, d: number) {
+  let best = Infinity;
+  const { line } = HOLE;
+  for (let i = 1; i < line.length; i++) {
+    best = Math.min(best, segmentDistance(line[i - 1], line[i], x, d));
+  }
+  return best;
+}
+
+/** The spot on the line of play that is `reach` yards on from here. */
+export function lineTarget(x: number, z: number, reach: number) {
+  const { line } = HOLE;
+  // Start from the nearest stretch of the line and walk toward the green.
+  let start = 1;
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const away = segmentDistance(line[i - 1], line[i], x, -z);
+    if (away < best) {
+      best = away;
+      start = i;
+    }
+  }
+  for (let i = start; i < line.length; i++) {
+    const [ax, ad] = line[i - 1];
+    const [bx, bd] = line[i];
+    if (Math.hypot(bx - x, bd + z) < reach) continue;
+    for (let t = 0; t <= 1; t += 0.05) {
+      const px = mix(ax, bx, t);
+      const pd = mix(ad, bd, t);
+      const ahead = i > start || (px - x) * (bx - ax) + (pd + z) * (bd - ad) > 0;
+      if (ahead && Math.hypot(px - x, pd + z) >= reach) return { x: px, z: -pd };
+    }
+    return { x: bx, z: -bd };
+  }
+  return { x: HOLE.green.x, z: -HOLE.green.d };
+}
+
+/** The smooth shape of the land. */
+function landHeight(x: number, z: number) {
+  const d = -z;
+  const { green, bounds } = HOLE;
+  let h = HOLE.land(x, d);
+  h = mix(HOLE.teeHeight, h, smoothstep(6, 30, Math.hypot(x, d)));
+
+  const off = edgeDistance(greenEdge, x, d, 16);
+  if (off < 16) {
+    const dx = x - green.x;
+    const dd = d - green.d;
+    const surface =
+      green.height +
+      green.tiltD * dd +
+      green.tiltX * dx +
+      0.09 * Math.sin(dx / 4.5) * Math.cos(dd / 5.5);
+    h = mix(surface, h, smoothstep(1, 16, off));
+  }
+
+  for (const bunker of bunkers) {
+    const edge = edgeDistance(bunker, x, d, 1.5);
+    if (edge < 1.5) h -= 0.7 * (1 - smoothstep(-3, 1.5, edge));
+  }
+
+  for (const pond of HOLE.ponds) {
+    h = mix(-5, h, smoothstep(0.75, 1.3, ellipseDistance(pond, x, d)));
+  }
+
+  // Settle to level at the edge of the map, where the backdrop takes over.
+  const border = Math.min(
+    x - bounds.minX,
+    bounds.maxX - x,
+    d - bounds.minD,
+    bounds.maxD - d
+  );
+  return mix(-0.3, h, smoothstep(0, 28, border));
+}
+
+export let HOLE: Layout;
+export let COLS = 0;
+export let ROWS = 0;
+/** Terrain vertex heights, row by row starting behind the tee. */
+export let heights = new Float32Array(0);
+/** Lowest and highest points of the green. */
+export let greenRange = { low: 0, high: 1 };
+export let trees: Tree[] = [];
+
+let fairways: Shape[] = [];
+let neighbors: Shape[] = [];
+let greenEdge: Shape;
+let bunkers: Shape[] = [];
+
+/** Height of the low-poly mesh, so the ball sits on what is drawn. */
+export function heightAt(x: number, z: number) {
+  const u = Math.min(COLS - 1e-4, Math.max(0, (x - HOLE.bounds.minX) / CELL));
+  const v = Math.min(ROWS - 1e-4, Math.max(0, (-z - HOLE.bounds.minD) / CELL));
+  const c = Math.floor(u);
+  const r = Math.floor(v);
+  const fu = u - c;
+  const fv = v - r;
+  const i = r * (COLS + 1) + c;
+  const a = heights[i];
+  const b = heights[i + 1];
+  const e = heights[i + COLS + 1];
+  const f = heights[i + COLS + 2];
+  // Same diagonal as the index buffer in Terrain.tsx.
+  return fu + fv <= 1
+    ? a + (b - a) * fu + (e - a) * fv
+    : f + (e - f) * (1 - fu) + (b - f) * (1 - fv);
+}
+
+/** Slope of the smooth land, so putts don't kink at triangle edges. */
+export function slopeAt(x: number, z: number) {
+  const e = 0.4;
+  return {
+    x: (landHeight(x + e, z) - landHeight(x - e, z)) / (2 * e),
+    z: (landHeight(x, z + e) - landHeight(x, z - e)) / (2 * e),
+  };
+}
+
+export function surfaceAt(x: number, z: number): Surface {
+  const d = -z;
+  if (
+    HOLE.ponds.some((pond) => ellipseDistance(pond, x, d) < 1.35) &&
+    heightAt(x, z) < WATER_LEVEL
+  ) {
+    return "water";
+  }
+  const green = edgeDistance(greenEdge, x, d, 3);
+  if (green < 0) return "green";
+  if (bunkers.some((bunker) => inside(bunker, x, d))) return "sand";
+  if (green < 2) return "fringe";
+  if (Math.abs(x) < 4.5 && Math.abs(d) < 5.5) return "tee";
+  if (fairways.some((fairway) => inside(fairway, x, d))) return "fairway";
+  if (lineDistance(x, d) > OUT_OF_BOUNDS) return "out";
+  return neighbors.some((other) => inside(other, x, d)) ? "fairway" : "rough";
+}
+
+/** For painting: the holes next door stay mown even where they're out. */
+export function isMown(x: number, d: number) {
+  return neighbors.some((other) => inside(other, x, d));
+}
+
+export type Tree = {
+  x: number;
+  z: number;
+  y: number;
+  height: number;
+  radius: number;
+  kind: 0 | 1; // 0 pine, 1 broadleaf
+};
+
+export function seededRandom(seed: number) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+function plantTrees() {
+  const { loneTrees, woods, treeHeight, clearance, number } = HOLE;
+  const planted: Tree[] = loneTrees.map(([x, d, height, radius]) => ({
+    x,
+    z: -d,
+    y: heightAt(x, -d) - 0.2,
+    height,
+    radius,
+    kind: 1,
+  }));
+  const random = seededRandom(17 + number);
+  const [shortest, tallest] = treeHeight;
+  for (const corners of woods) {
+    const wood = outline(corners, 1);
+    const area = (wood.maxX - wood.minX) * (wood.maxD - wood.minD);
+    for (let tries = 0; tries < area / 5; tries++) {
+      const x = mix(wood.minX, wood.maxX, random());
+      const d = mix(wood.minD, wood.maxD, random());
+      // Outlines trace the leaves, so trunks stand back from the edge.
+      if (edgeDistance(wood, x, d, 1) > -4) continue;
+      if (planted.some((t) => Math.hypot(t.x - x, -t.z - d) < 7.5)) continue;
+      const kind = random() < 0.12 ? 0 : 1;
+      const height = mix(shortest, tallest, random());
+      const radius = kind === 0 ? height * 0.2 : 6 + random() * 1.5;
+      if (clearance && lineDistance(x, d) < clearance + radius) continue;
+      planted.push({ x, z: -d, y: heightAt(x, -d) - 0.2, height, radius, kind });
+    }
+  }
+  return planted;
+}
+
+/** Makes one of the layouts the hole being played. */
+export function loadHole(index: number) {
+  HOLE = LAYOUTS[index];
+  const { bounds } = HOLE;
+  fairways = HOLE.fairways.map((corners) => outline(corners));
+  neighbors = HOLE.neighbors.map((corners) => outline(corners));
+  bunkers = HOLE.bunkers.map((corners) => outline(corners));
+  greenEdge = outline(HOLE.greenEdge);
+
+  COLS = (bounds.maxX - bounds.minX) / CELL;
+  ROWS = (bounds.maxD - bounds.minD) / CELL;
+  heights = new Float32Array((COLS + 1) * (ROWS + 1));
+  for (let r = 0; r <= ROWS; r++) {
+    for (let c = 0; c <= COLS; c++) {
+      heights[r * (COLS + 1) + c] = landHeight(
+        bounds.minX + c * CELL,
+        -(bounds.minD + r * CELL)
+      );
+    }
+  }
+  const onGreen = greenEdge.points.map(([x, d]) => landHeight(x, -d));
+  greenRange = { low: Math.min(...onGreen), high: Math.max(...onGreen) };
+  trees = plantTrees();
+}
+
+loadHole(0);
