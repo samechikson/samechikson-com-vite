@@ -5,6 +5,7 @@ import { game } from "../game/Game";
 import { CLUBS } from "../game/clubs";
 import { heightAt } from "../game/course";
 import { Tube, dome, elbow, profile, wrapLimb } from "./body";
+import { AT, addressPose, fullSwing } from "./swing";
 
 // Local space: the golfer stands at the origin facing +x with the ball at
 // STANCE. The target is toward -z.
@@ -13,49 +14,35 @@ const PIVOT = new THREE.Vector3(0.23, 1.42, 0); // the arms swing around this
 const HANDS = new THREE.Vector3(0.33, 0.78, 0); // hanging just under the chin
 const ARMS = HANDS.distanceTo(PIVOT);
 const CLUB = Math.hypot(STANCE - HANDS.x, HANDS.y);
-// The arms hang almost straight down at address while the club reaches out to
-// the ball. Both settle onto one plane as the swing gets going.
+// A putt swings on these planes. The full swing is in swing.ts.
 const ARM_TILT = Math.atan2(HANDS.x - PIVOT.x, PIVOT.y - HANDS.y);
 const CLUB_TILT = Math.atan2(STANCE - HANDS.x, HANDS.y);
-const SWING_TILT = 0.56;
-const UPPER_ARM = 0.36;
-const FOREARM = 0.36;
+const UPPER_ARM = 0.345;
+const FOREARM = 0.35;
 
 const smooth = (from: number, to: number, value: number) =>
   THREE.MathUtils.smoothstep(value, from, to);
 const mix = THREE.MathUtils.lerp;
 
-/** How far back the club goes for a point on the meter, from 0 to 1. */
-function backswing(meter: number) {
-  if (game.putting) return 0.42 * Math.sin((meter / 110) * (Math.PI / 2));
-  return Math.sin(Math.min(1, meter / 90) * (Math.PI / 2));
-}
-
 /**
- * Where the swing is: 0 at address, -1 at the top, +1 at the finish. The
- * backswing follows the meter. The downswing is timed to meet the ball at the
- * moment it leaves, speeding up into it, and the follow-through carries that
- * speed on and slows into the finish.
+ * Where a putting stroke is, in radians of arm swing. The backstroke follows
+ * the meter, and the stroke through is timed to meet the ball at the moment it
+ * leaves, speeding up into it.
  */
-function swingPosition() {
-  const { phase, meter, power, putting, sinceHit } = game;
-  if (phase === "power") return -backswing(meter);
+function puttingStroke() {
+  const { phase, meter, power, sinceHit } = game;
+  const back = (value: number) => Math.sin((value / 110) * (Math.PI / 2));
+  if (phase === "power") return -back(meter);
   if (phase === "accuracy") {
     const { impactAt, meterSpeed } = game;
-    const duration = Math.min(
-      putting ? 0.5 : 0.42,
-      (power - impactAt) / meterSpeed
-    );
+    const duration = Math.min(0.5, (power - impactAt) / meterSpeed);
     const left = (meter - impactAt) / meterSpeed;
     const t = Math.min(1, Math.max(0, 1 - left / duration));
-    return -backswing(power) * (1 - t * t);
+    return -back(power) * (1 - t * t);
   }
   if (phase === "flight" || phase === "result" || phase === "done") {
-    const end = putting
-      ? backswing(power) * 1.15
-      : 0.35 + 0.65 * Math.min(1, power / 100);
-    const t = Math.min(1, sinceHit / (putting ? 0.8 : 1.1));
-    return end * (1 - (1 - t) ** (putting ? 3 : 4));
+    const t = Math.min(1, sinceHit / 0.8);
+    return back(power) * 1.15 * (1 - (1 - t) ** 3);
   }
   return 0;
 }
@@ -223,6 +210,16 @@ function Golfer() {
       reference: vector(),
       headAt: vector(),
       basis: new THREE.Matrix4(),
+      flat: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -0.08, 0)),
+      // Up on the toe, with the sole facing away from the target.
+      onToe: new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().makeBasis(
+          new THREE.Vector3(0.15, -0.94, -0.3).normalize(),
+          new THREE.Vector3(0.05, 0.31, -0.95).normalize(),
+          new THREE.Vector3(0.98, 0.13, 0.09).normalize()
+        )
+      ),
+      pose: [] as number[],
     };
   }, []);
 
@@ -240,27 +237,23 @@ function Golfer() {
     root.current.visible = phase !== "done" && phase !== "title";
     if (!root.current.visible) return;
 
-    const s = swingPosition();
-    const { putting } = game;
-    const through = putting ? 0 : smooth(0.12, 1, s); // 0 to 1 past the ball
-    const back = putting ? 0 : Math.max(0, -s);
+    const { pose } = v;
+    if (game.putting) {
+      const stroke = puttingStroke();
+      addressPose(pose);
+      onPlane(v.grip, PIVOT, ARMS, stroke, ARM_TILT);
+      onPlane(v.clubhead, v.grip, 1, stroke, CLUB_TILT);
+      v.shaft.subVectors(v.clubhead, v.grip);
+      pose[AT.chest] = stroke * 0.15;
+    } else {
+      fullSwing(pose);
+      v.grip.fromArray(pose, AT.hands);
+      v.shaft.fromArray(pose, AT.shaft).normalize();
+    }
 
-    // Hands and club, turning in the swing plane.
-    const arms = s * 2.4;
-    const hinge = putting
-      ? 0
-      : Math.sign(s) * Math.max(0, Math.abs(s) - 0.1) * 2.05;
-    const settled = putting ? 0 : smooth(0, 0.7, Math.abs(s));
-    const clubTilt = mix(CLUB_TILT, SWING_TILT, settled);
-    onPlane(v.grip, PIVOT, ARMS, arms, mix(ARM_TILT, SWING_TILT, settled));
-    onPlane(v.clubhead, v.grip, CLUB, arms + hinge, clubTilt);
-    v.shaft.subVectors(v.clubhead, v.grip).normalize();
-    const turned = arms + hinge;
-    v.face.set(
-      -Math.sin(clubTilt) * Math.sin(turned),
-      Math.cos(clubTilt) * Math.sin(turned),
-      -Math.cos(turned)
-    );
+    // Hands and club, with the face square to the shaft and the toe.
+    v.toe.fromArray(pose, AT.toe);
+    v.face.crossVectors(v.toe, v.shaft).normalize();
     club.current.position.copy(v.grip);
     v.front.copy(v.shaft).negate();
     v.side.copy(v.face).negate();
@@ -268,18 +261,16 @@ function Golfer() {
     v.basis.makeBasis(v.toe, v.front, v.side);
     club.current.quaternion.setFromRotationMatrix(v.basis);
 
-    // Hips slide and open toward the target, and the spine comes up.
-    const lean = mix(0.58, 0.12, through);
-    const hipTurn = back * -0.6 + through * 1.35;
-    const chestTurn = putting ? s * 0.35 : back * -1.5 + through * 1.65;
-    v.pelvis.set(mix(-0.08, 0.02, through), 0.97 + through * 0.03, back * 0.03 - through * 0.12);
+    const hipTurn = pose[AT.hips];
+    const chestTurn = pose[AT.chest];
+    v.pelvis.fromArray(pose, AT.pelvis);
     const spineAt = (out: THREE.Vector3, t: number) => {
       // Hinged at the hips with a flat back, rounding only a touch at the top.
-      const angle = lean * (0.94 + t * 0.08);
+      const angle = pose[AT.lean] * (0.94 + t * 0.08);
       return out.set(
         v.pelvis.x + Math.sin(angle) * t * 0.62,
         v.pelvis.y + Math.cos(angle) * t * 0.62,
-        v.pelvis.z + through * t * 0.02
+        v.pelvis.z + pose[AT.tilt] * t
       );
     };
     spineAt(v.neck, 1);
@@ -322,10 +313,10 @@ function Golfer() {
     wrapTorso(tubes.shirt, 0.21, 1, 0.004, 0.005);
 
     // Head: on the ball until well after it's gone, then up to watch it.
-    const look = putting ? 0 : smooth(0.35, 1, s);
+    const look = pose[AT.look];
     v.headAt
       .copy(v.neck)
-      .add(v.hip.set(mix(0.12, 0.03, look), mix(0.13, 0.19, look), 0));
+      .add(v.hip.set(mix(0.12, 0.09, look), mix(0.13, 0.17, look), 0));
     head.current.position.copy(v.headAt);
     head.current.rotation.set(0, look * 1.45, mix(-0.85, 0.02, look));
     collar.current.position.copy(v.neck).addScaledVector(v.spine, -0.005);
@@ -336,18 +327,28 @@ function Golfer() {
 
     for (const i of [0, 1]) {
       const way = i === 0 ? -1 : 1; // 0 is the lead side, toward the target
-      const trailing = i === 1 ? through : 0;
       const shoulder = v.shoulders[i];
+      const heel = i === 1 ? pose[AT.heel] : 0;
+      const foot = feet.current[i]!;
 
-      // Legs. At the finish the trailing foot rolls up onto its toe.
+      // Feet. The trailing one rolls up over its toe as the hips come through.
+      if (i === 0) {
+        foot.position.set(0, 0, -0.28);
+        foot.rotation.set(0, 0.3, 0);
+      } else {
+        foot.quaternion.slerpQuaternions(v.flat, v.onToe, heel);
+        v.toe.set(0.2, 0, 0).applyQuaternion(foot.quaternion);
+        foot.position
+          .set(mix(0.2, 0.27, heel), mix(0, 0.03, heel), mix(0.296, 0.17, heel))
+          .sub(v.toe);
+      }
+      v.ankle.set(0, 0.1, 0).applyQuaternion(foot.quaternion).add(foot.position);
+
+      // Legs.
       ringAxes(hipTurn);
       v.hip.copy(v.pelvis).addScaledVector(v.side, way * 0.085);
-      v.ankle.set(mix(0, 0.03, trailing), mix(0.1, 0.25, trailing), way * 0.28 - trailing * 0.03);
-      v.knee.set(
-        mix(0.13, 0.17, trailing) - (i === 0 ? through * 0.09 : 0),
-        0.53,
-        way * 0.235 - trailing * 0.2 + (i === 0 ? back * 0.07 : 0)
-      );
+      const knee = i === 0 ? AT.leadKnee : AT.trailKnee;
+      v.knee.set(pose[knee], mix(0.53, 0.57, heel), pose[knee + 1]);
       wrapLimb(
         tubes.legs[i],
         v.hip,
@@ -361,16 +362,13 @@ function Golfer() {
         1,
         0.022
       );
-      const foot = feet.current[i]!;
-      foot.position.set(v.ankle.x, v.ankle.y - 0.1, v.ankle.z);
-      foot.rotation.set(0, (i === 0 ? 0.3 : -0.08) + trailing * 0.7, -trailing * 0.95);
 
       // Arms, from the turned shoulders to the grip.
       spineAt(shoulder, 0.86);
       ringAxes(chestTurn);
       shoulder.addScaledVector(v.side, way * 0.186);
       v.hand.copy(v.grip).addScaledVector(v.shaft, way * 0.045);
-      v.pole.set(-0.35, -1, way * 0.35);
+      v.pole.set(-0.35, -1, way * 0.12);
       elbow(v.elbow, shoulder, v.hand, UPPER_ARM, FOREARM, v.pole);
       v.reference.subVectors(v.elbow, shoulder).cross(v.sleeve.subVectors(v.hand, v.elbow));
       if (v.reference.lengthSq() < 1e-6) v.reference.set(0.3, 0.2, 1);
@@ -403,9 +401,9 @@ function Golfer() {
     );
 
     const name = CLUBS[game.club].name;
-    putter.current.visible = putting;
+    putter.current.visible = game.putting;
     wood.current.visible = name === "Driver" || name === "3 Wood";
-    iron.current.visible = !putting && !wood.current.visible;
+    iron.current.visible = !game.putting && !wood.current.visible;
     wood.current.scale.setScalar(name === "Driver" ? 1 : 0.78);
   });
 
