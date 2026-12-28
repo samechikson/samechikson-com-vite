@@ -633,8 +633,8 @@ const FOURTH: Layout = {
   treeHeight: [20, 29],
   clearance: 5,
   teeHeight: 0.7,
-  // The fairway falls hard from right to left, then levels off 20 yards short
-  // of the green. A mound wraps round the back and right of the green.
+  // The fairway falls hard from right to left, and harder still past the long
+  // bunker on the left. It levels off 20 yards short of the green. A mound wraps round the back and right of the green.
   land: (x, d) => {
     const level = -0.8 + 6.4 * smoothstep(70, 175, d); // low by the pond
     const side = smoothstep(95, 165, d) * (1 - smoothstep(378, 404, d));
@@ -642,7 +642,7 @@ const FOURTH: Layout = {
       height * Math.exp(-(((x - cx) / 15) ** 2) - ((d - cd) / 12) ** 2);
     return (
       level +
-      5.2 * Math.tanh((x - 5) / 28) * side +
+      (5.2 * Math.tanh((x - 5) / 28) - 8 * smoothstep(-29, -54, x)) * side +
       Math.max(mound(4, 460, 6), mound(23, 447, 5.5)) +
       0.25 * Math.sin(x / 27 + d / 33)
     );

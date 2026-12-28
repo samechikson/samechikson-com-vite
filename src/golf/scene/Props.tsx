@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import React, { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { game } from "../game/Game";
-import { WATER_LEVEL, heightAt } from "../game/course";
+import { floorAt, heightAt } from "../game/course";
 import { CUP_RADIUS } from "../game/physics";
 
 const basic = (options: THREE.MeshBasicMaterialParameters) =>
@@ -40,7 +40,7 @@ export function Ball() {
     ball.current.position.set(pos.x, pos.y + radius, pos.z);
     ball.current.scale.setScalar(radius);
     ball.current.visible = mode !== "water" && mode !== "holed";
-    const ground = Math.max(heightAt(pos.x, pos.z), WATER_LEVEL);
+    const ground = floorAt(pos.x, pos.z);
     shadow.current.position.set(pos.x, ground + 0.02, pos.z);
     shadow.current.scale.setScalar(radius * 1.5);
     shadow.current.visible = ball.current.visible;
@@ -199,7 +199,7 @@ export function Markers() {
     const { shotFrom, aim, reach } = game;
     const x = shotFrom.x + Math.sin(aim) * reach;
     const z = shotFrom.z - Math.cos(aim) * reach;
-    const y = Math.max(heightAt(x, z), WATER_LEVEL);
+    const y = floorAt(x, z);
     targetTag.rise = (y - heightAt(shotFrom.x, shotFrom.z)) * 3;
     camera.updateMatrixWorld();
     point.set(x, y + 1, z).project(camera);

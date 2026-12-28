@@ -1,7 +1,7 @@
 // Ball flight, bounce and roll. No three.js in here, so it can be run and
 // tuned on its own. Units are yards and seconds.
 
-import { heightAt, slopeAt, surfaceAt, trees, WATER_LEVEL } from "./course";
+import { floorAt, heightAt, slopeAt, surfaceAt, trees, WATER_LEVEL } from "./course";
 import type { Surface } from "./course";
 
 export type Vec = { x: number; y: number; z: number };
@@ -241,11 +241,7 @@ export function stepBall(ball: Ball, wind: Vec, cup: { x: number; z: number }) {
     pos.y += vel.y * dt;
     pos.z += vel.z * dt;
     hitTrees(ball);
-    const ground = heightAt(pos.x, pos.z);
-    const floor =
-      ground < WATER_LEVEL && surfaceAt(pos.x, pos.z) === "water"
-        ? WATER_LEVEL
-        : ground;
+    const floor = floorAt(pos.x, pos.z);
     if (pos.y <= floor && vel.y <= 0) {
       pos.y = floor;
       land(ball);

@@ -208,6 +208,12 @@ export function heightAt(x: number, z: number) {
     : f + (e - f) * (1 - fu) + (b - f) * (1 - fv);
 }
 
+/** What you'd see looking down: the land, or the water where there's a pond. */
+export function floorAt(x: number, z: number) {
+  const land = heightAt(x, z);
+  return land < WATER_LEVEL && surfaceAt(x, z) === "water" ? WATER_LEVEL : land;
+}
+
 /** Slope of the smooth land, so putts don't kink at triangle edges. */
 export function slopeAt(x: number, z: number) {
   const e = 0.4;

@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo } from "react";
 import * as THREE from "three";
 import { game } from "../game/Game";
-import { WATER_LEVEL, heightAt } from "../game/course";
+import { floorAt } from "../game/course";
 import type { Phase } from "../game/Game";
 
 const WATCH_TIME = 1.4; // seconds behind the golfer before the camera cuts
@@ -54,8 +54,6 @@ function CameraRig() {
     );
 
     let ease = 1 - Math.exp(-delta * 6);
-    const ground = (x: number, z: number) =>
-      Math.max(heightAt(x, z), WATER_LEVEL);
     const swinging =
       phase === "aim" || phase === "power" || phase === "accuracy";
     const watching = phase === "flight" && phaseTime < WATCH_TIME;
@@ -74,10 +72,10 @@ function CameraRig() {
       const back = view.aspect < 0.8 ? (putting ? 4.2 : 5) : putting ? 3.4 : 3.9;
       const x = shotFrom.x - s.heading.x * back;
       const z = shotFrom.z - s.heading.z * back;
-      const base = ground(shotFrom.x, shotFrom.z);
+      const base = floorAt(shotFrom.x, shotFrom.z);
       s.goal.set(
         x,
-        Math.max(base + (putting ? 1.75 : 2), ground(x, z) + 1),
+        Math.max(base + (putting ? 1.75 : 2), floorAt(x, z) + 1),
         z
       );
       const ahead = putting ? 3 : 20;
@@ -107,13 +105,13 @@ function CameraRig() {
         s.heading.x += (vel.x / speed - s.heading.x) * turn;
         s.heading.z += (vel.z / speed - s.heading.z) * turn;
       }
-      const height = pos.y - ground(pos.x, pos.z);
+      const height = pos.y - floorAt(pos.x, pos.z);
       const back = putting ? 3.4 : 11;
       const x = pos.x - s.heading.x * back;
       const z = pos.z - s.heading.z * back;
       s.goal.set(
         x,
-        Math.max(pos.y + (putting ? 1.6 : 3 - Math.min(1.5, height / 20)), ground(x, z) + 1.2),
+        Math.max(pos.y + (putting ? 1.6 : 3 - Math.min(1.5, height / 20)), floorAt(x, z) + 1.2),
         z
       );
       s.goalLook.set(
