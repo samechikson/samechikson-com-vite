@@ -131,12 +131,16 @@ function CourseMap() {
       context.strokeStyle = "#fff";
       context.beginPath();
       context.moveTo(...at(shotFrom.x, shotFrom.z));
-      context.lineTo(
-        ...at(
-          shotFrom.x + Math.sin(aim) * reach,
-          shotFrom.z - Math.cos(aim) * reach
-        )
-      );
+      if (game.putting) {
+        context.lineTo(
+          ...at(
+            shotFrom.x + Math.sin(aim) * reach,
+            shotFrom.z - Math.cos(aim) * reach
+          )
+        );
+      } else {
+        game.flight.forEach(({ x, z }) => context.lineTo(...at(x, z)));
+      }
       context.stroke();
     }
     dot(cup.x, cup.z, 5, "#e23b2e");
@@ -236,6 +240,25 @@ const SWING_LABEL = {
   accuracy: "Hit the line",
 };
 
+/** Each tap moves on to the next choice. */
+function ShotButton(props: {
+  label: string;
+  value: string;
+  plain: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      className={props.plain ? "" : "chosen"}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
+      <small>{props.label}</small> {props.value}
+    </button>
+  );
+}
+
 function Controls() {
   const { phase } = game;
   if (phase !== "aim" && phase !== "power" && phase !== "accuracy") return null;
@@ -245,16 +268,27 @@ function Controls() {
     <div className="controls">
       {!game.putting && (
         <div className="shots" role="group" aria-label="Kind of shot">
-          {[false, true].map((punch) => (
-            <button
-              key={String(punch)}
-              aria-pressed={game.punch === punch}
-              disabled={!aiming || (punch && !game.canPunch)}
-              onClick={() => game.choosePunch(punch)}
-            >
-              {punch ? "Punch" : "Normal"}
-            </button>
-          ))}
+          <ShotButton
+            label="Flight"
+            value={game.punch ? "Punch" : "Normal"}
+            plain={!game.punch}
+            disabled={!aiming || !game.canPunch}
+            onClick={() => game.togglePunch()}
+          />
+          <ShotButton
+            label="Spin"
+            value={game.spin}
+            plain={game.spin === "normal"}
+            disabled={!aiming}
+            onClick={() => game.nextSpin()}
+          />
+          <ShotButton
+            label="Shape"
+            value={game.shape}
+            plain={game.shape === "straight"}
+            disabled={!aiming}
+            onClick={() => game.nextShape()}
+          />
         </div>
       )}
       <div className="club">
@@ -335,7 +369,13 @@ function useKeyboard() {
           game.changeClub(1);
           break;
         case "KeyP":
-          game.choosePunch(!game.punch);
+          game.togglePunch();
+          break;
+        case "KeyS":
+          game.nextShape();
+          break;
+        case "KeyB":
+          game.nextSpin();
           break;
         default:
           return;
@@ -442,7 +482,7 @@ function Hud() {
               </button>
             ))}
           </div>
-          <p className="keys">Keys: space to swing, arrows to aim and change club, P to punch</p>
+          <p className="keys">Keys: space to swing, arrows to aim and change club, S for shape, B for spin, P to punch</p>
           {game.best && <p>Your best round: {game.best}</p>}
         </div>
       </main>

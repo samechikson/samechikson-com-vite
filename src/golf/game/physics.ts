@@ -10,10 +10,12 @@ export type Ball = {
   pos: Vec;
   vel: Vec;
   mode: "air" | "roll" | "rest" | "water" | "holed";
-  /** Lift coefficient: how much the backspin holds the ball up. */
-  lift: number;
-  /** Tilt of the lift in radians. Positive curves right. */
+  /** Backspin in rpm. It holds the ball up, then bites when it lands. */
+  spin: number;
+  /** Tilt of the spin in radians. Positive curves right. */
   curve: number;
+  /** The way the ball set off. Backspin pulls it back along this. */
+  heading: { x: number; z: number };
   time: number;
   bounces: number;
   /** Trees already hit. Each one only slows a shot once. */
@@ -24,20 +26,34 @@ export const STEP = 1 / 240;
 const GRAVITY = 10.73;
 const AIR = 0.0171; // half * density * area / mass, per yard
 const DRAG = 0.24;
+const SURFACE_SPEED = 0.00245; // yards a second at the ball's edge, per rpm
+const SPIN_FADE = 25; // seconds in the air for spin to fall to about a third
+const CATCH = .42; // the most of its slide a ball can lose in one bounce
+const SPIN_USED = .5; // spin lost in a bounce, against speed lost
+const SKID = 5; // how hard a spinning ball pulls on the ground, yards/s²
+const FASTEST_BACK = 2.2; // spinning back, yards/s
+const SPIN_DOWN = 4; // how much faster than that the pull uses the spin up
 export const CUP_RADIUS = 0.11; // kinder than the real 0.059
 
 const GROUND: Record<
   Surface,
-  { bounce: number; grip: number; friction: number }
+  {
+    bounce: number;
+    /** How well the ground catches a spinning ball. */
+    grip: number;
+    /** Speed and spin that long grass or sand soaks up. */
+    soft: number;
+    friction: number;
+  }
 > = {
-  tee: { bounce: 0.34, grip: 0.3, friction: 2.4 },
-  fairway: { bounce: 0.34, grip: 0.3, friction: 2.4 },
-  fringe: { bounce: 0.28, grip: 0.36, friction: 1.6 },
-  green: { bounce: 0.27, grip: 0.36, friction: 0.62 },
-  rough: { bounce: 0.2, grip: 0.52, friction: 6 },
-  out: { bounce: 0.2, grip: 0.52, friction: 6 },
-  sand: { bounce: 0.02, grip: 0.85, friction: 16 },
-  water: { bounce: 0, grip: 1, friction: 30 },
+  tee: { bounce: .34, grip: .45, soft: .22, friction: 2.4 },
+  fairway: { bounce: .34, grip: .45, soft: .22, friction: 2.4 },
+  fringe: { bounce: .32, grip: .6, soft: .2, friction: 1.6 },
+  green: { bounce: .32, grip: .6, soft: .2, friction: 0.62 },
+  rough: { bounce: 0.2, grip: 0.4, soft: 0.3, friction: 6 },
+  out: { bounce: 0.2, grip: 0.4, soft: 0.3, friction: 6 },
+  sand: { bounce: 0.02, grip: 0.5, soft: 0.8, friction: 16 },
+  water: { bounce: 0, grip: 1, soft: 1, friction: 30 },
 };
 
 export function makeBall(x: number, z: number): Ball {
@@ -45,12 +61,18 @@ export function makeBall(x: number, z: number): Ball {
     pos: { x, y: heightAt(x, z), z },
     vel: { x: 0, y: 0, z: 0 },
     mode: "rest",
-    lift: 0,
+    spin: 0,
     curve: 0,
+    heading: { x: 0, z: -1 },
     time: 0,
     bounces: 0,
     treesHit: [],
   };
+}
+
+/** Lift coefficient: the faster it spins for its speed, the more it climbs. */
+function liftFor(spin: number, speed: number) {
+  return Math.min(0.36, 0.42 * ((spin * SURFACE_SPEED) / speed) ** 0.36);
 }
 
 /** Speeds the ball up or down for gravity, drag, lift and wind. */
@@ -70,12 +92,13 @@ function accelerate(ball: Ball, wind: Vec, altitude: number, dt: number) {
   const uz = (-rz * ry) / (flat * speed);
 
   const drag = AIR * DRAG * speed;
-  const lift = AIR * ball.lift * Math.exp(-ball.time / 14) * speed * speed;
+  const lift = AIR * liftFor(ball.spin, speed) * speed * speed;
   const up = Math.cos(ball.curve) * lift;
   const side = Math.sin(ball.curve) * lift;
   vel.x += (-drag * rx + up * ux + side * sx) * dt;
   vel.y += (-drag * ry + up * uy - GRAVITY) * dt;
   vel.z += (-drag * rz + up * uz + side * sz) * dt;
+  ball.spin -= (ball.spin / SPIN_FADE) * dt;
 }
 
 function hitTrees(ball: Ball) {
@@ -93,7 +116,7 @@ function hitTrees(ball: Ball) {
     const dist = Math.hypot(dx, dz);
     if (dist > reach) continue;
     ball.treesHit.push(i);
-    ball.lift = 0;
+    ball.spin = 0;
     const flat = Math.hypot(vel.x, vel.z);
     vel.x = vel.x * 0.22 + (dx / (dist || 1)) * flat * 0.12;
     vel.z = vel.z * 0.22 + (dz / (dist || 1)) * flat * 0.12;
@@ -116,18 +139,36 @@ function land(ball: Ball) {
   const n = { x: -slope.x / len, y: 1 / len, z: -slope.z / len };
   const into = vel.x * n.x + vel.y * n.y + vel.z * n.z;
 
-  // Backspin bites on the first bounce, more so when the ball drops steeply.
-  const speed = Math.hypot(vel.x, vel.y, vel.z) || 1e-6;
-  const steep = Math.min(1, Math.abs(into) / speed);
-  const bite = ball.bounces === 0 ? ball.lift * 1.9 * steep : 0;
-  const keep = Math.max(0.06, 1 - ground.grip - bite);
-  vel.x = (vel.x - n.x * into) * keep;
-  vel.y = (vel.y - n.y * into) * keep;
-  vel.z = (vel.z - n.z * into) * keep;
+  // Backspin makes the bottom of the ball rush forward over the ground, and
+  // the ground pushes back: hard on a steep landing, less on a shallow one.
+  const { heading } = ball;
+  const edge = ball.spin * SURFACE_SPEED;
+  const slip = {
+    x: vel.x - n.x * into + heading.x * edge,
+    y: vel.y - n.y * into,
+    z: vel.z - n.z * into + heading.z * edge,
+  };
+  const sliding = Math.hypot(slip.x, slip.y, slip.z) || 1e-6;
+  const bite = ground.grip * (0.5 + ball.spin / 5000);
+  const hardest = bite * (1 + ground.bounce) * Math.max(0, -into);
+  const push = Math.min(hardest, sliding * CATCH) / sliding;
+  const keep = 1 - ground.soft;
+  vel.x = (vel.x - n.x * into - slip.x * push) * keep;
+  vel.y = (vel.y - n.y * into - slip.y * push) * keep;
+  vel.z = (vel.z - n.z * into - slip.z * push) * keep;
+  // A real ball loses more spin than this in one bounce. Keeping some back is
+  // what lets a wedge hop, hop and then spin back.
+  const used = (slip.x * heading.x + slip.z * heading.z) * push;
+  ball.spin = Math.max(0, edge - used * SPIN_USED) * (keep / SURFACE_SPEED);
+  // The bite can check the ball in the air but only starts to send it back.
+  const along = vel.x * heading.x + vel.z * heading.z;
+  if (used > 0 && along < -1) {
+    vel.x -= heading.x * (along + 1);
+    vel.z -= heading.z * (along + 1);
+  }
 
   const rebound = Math.max(0, -into) * ground.bounce;
   ball.bounces++;
-  ball.lift = 0;
   if (rebound > 0.9) {
     vel.x += n.x * rebound;
     vel.y += n.y * rebound;
@@ -150,9 +191,22 @@ function roll(ball: Ball, cup: { x: number; z: number }, dt: number) {
   const pull = (GRAVITY * 5) / 7;
   const ax = -slope.x * pull;
   const az = -slope.z * pull;
+
+  // Any backspin left drags the ball back until it's rolling with its spin.
+  if (ball.spin > 0) {
+    const { heading } = ball;
+    const edge = ball.spin * SURFACE_SPEED;
+    if (vel.x * heading.x + vel.z * heading.z > -Math.min(edge, FASTEST_BACK)) {
+      vel.x -= heading.x * SKID * dt;
+      vel.z -= heading.z * SKID * dt;
+      ball.spin = Math.max(0, edge - SKID * SPIN_DOWN * dt) / SURFACE_SPEED;
+    } else {
+      ball.spin = 0;
+    }
+  }
   const speed = Math.hypot(vel.x, vel.z);
 
-  if (speed <= friction * dt * 1.5 && Math.hypot(ax, az) <= friction) {
+  if (ball.spin === 0 && speed <= friction * dt * 1.5 && Math.hypot(ax, az) <= friction) {
     ball.mode = "rest";
     vel.x = vel.y = vel.z = 0;
     return;
@@ -203,33 +257,59 @@ export function stepBall(ball: Ball, wind: Vec, cup: { x: number; z: number }) {
 
 const CALM: Vec = { x: 0, y: 0, z: 0 };
 
-/** Carry on flat ground with no wind. */
-export function carryFor(speed: number, loft: number, lift: number) {
-  const ball = makeBall(0, 0);
+/** How a club sends the ball off, before any mistake. */
+export type Strike = {
+  launch: number; // radians
+  /** Backspin for each yard a second of ball speed. */
+  spinRate: number;
+  curve: number;
+};
+
+/** Sets the ball flying. `direction` is 0 up the hole and positive right. */
+export function strike(ball: Ball, shot: Strike, speed: number, direction: number) {
+  const flat = Math.cos(shot.launch) * speed;
   ball.mode = "air";
-  ball.lift = lift;
-  ball.pos = { x: 0, y: 0, z: 0 };
+  ball.time = 0;
+  ball.bounces = 0;
+  ball.treesHit = [];
+  ball.spin = shot.spinRate * speed;
+  ball.curve = shot.curve;
+  ball.heading = { x: Math.sin(direction), z: -Math.cos(direction) };
   ball.vel = {
-    x: 0,
-    y: speed * Math.sin(loft),
-    z: -speed * Math.cos(loft),
+    x: ball.heading.x * flat,
+    y: Math.sin(shot.launch) * speed,
+    z: ball.heading.z * flat,
   };
-  while (ball.pos.y >= 0 && ball.time < 15) {
+}
+
+/** The flight over flat ground with no wind, hit straight up the hole. */
+export function flightPath(shot: Strike, speed: number) {
+  const ball = makeBall(0, 0);
+  const { pos } = ball;
+  strike(ball, shot, speed, 0);
+  pos.y = 0;
+  const path: Vec[] = [{ ...pos }];
+  while (pos.y >= 0 && ball.time < 15) {
     ball.time += STEP;
     accelerate(ball, CALM, 0, STEP);
-    ball.pos.y += ball.vel.y * STEP;
-    ball.pos.z += ball.vel.z * STEP;
+    pos.x += ball.vel.x * STEP;
+    pos.y += ball.vel.y * STEP;
+    pos.z += ball.vel.z * STEP;
+    if (Math.hypot(pos.x, pos.z) > path.length * 8) path.push({ ...pos });
   }
-  return -ball.pos.z;
+  path.push({ ...pos });
+  return path;
 }
 
 /** Finds the ball speed that carries a given distance. */
-export function speedForCarry(carry: number, loft: number, lift: number) {
+export function speedForCarry(carry: number, shot: Strike) {
   let low = 0;
   let high = 110;
   for (let i = 0; i < 18; i++) {
     const mid = (low + high) / 2;
-    if (carryFor(mid, loft, lift) < carry) low = mid;
+    const path = flightPath(shot, mid);
+    const end = path[path.length - 1];
+    if (Math.hypot(end.x, end.z) < carry) low = mid;
     else high = mid;
   }
   return (low + high) / 2;

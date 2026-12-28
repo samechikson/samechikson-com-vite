@@ -365,23 +365,23 @@ a {
   right: 16px;
   bottom: calc(100% + 12px);
   display: flex;
+  gap: 6px;
 }
 
 .shots button {
-  padding: 0 14px;
+  width: 104px;
+  padding: 2px 0 4px;
+  line-height: 1;
   text-transform: uppercase;
 }
 
-.shots button:first-child {
-  border-radius: 4px 0 0 4px;
+.shots small {
+  display: block;
+  font-size: 13px;
+  opacity: 0.75;
 }
 
-.shots button:last-child {
-  border-left: 0;
-  border-radius: 0 4px 4px 0;
-}
-
-.shots [aria-pressed="true"] {
+.shots .chosen {
   background: linear-gradient(#cbe68b, #8dbb3b 50%, #7aa82c 51%, #9cc84a);
   color: var(--ink);
   text-shadow: none;
@@ -507,6 +507,10 @@ a {
 }
 
 @media (max-width: 760px) {
+  .shots {
+    flex-direction: column;
+  }
+
   .buttons button {
     min-width: 56px;
     min-height: 56px;
@@ -527,6 +531,10 @@ a {
 
 /* Phones on their side: one row of controls and no map. */
 @media (max-height: 480px) {
+  .shots {
+    flex-direction: row;
+  }
+
   .map {
     display: none;
   }

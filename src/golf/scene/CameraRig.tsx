@@ -100,7 +100,9 @@ function CameraRig() {
         cut = !putting;
       }
       const speed = Math.hypot(vel.x, vel.z);
-      if (speed > 1.5) {
+      // Don't swing round when a ball spins back toward the golfer.
+      const onward = vel.x * s.heading.x + vel.z * s.heading.z > 0;
+      if (speed > 1.5 && (onward || putting)) {
         const turn = 1 - Math.exp(-delta * 3);
         s.heading.x += (vel.x / speed - s.heading.x) * turn;
         s.heading.z += (vel.z / speed - s.heading.z) * turn;

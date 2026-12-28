@@ -86,6 +86,8 @@ function Scene() {
           if (game.phase === "power" || game.phase === "accuracy") game.press();
         }}
       >
+        {/* shows in the gap past the far edge of the land from high up */}
+        <color attach="background" args={[HAZE]} />
         <fog attach="fog" args={[HAZE, 90, 900]} />
         <hemisphereLight args={["#dbe9f5", "#6f7d4c", 1.7]} />
         <Sun />

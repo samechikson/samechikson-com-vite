@@ -2,14 +2,17 @@ import { HOLE, heightAt, lineTarget, loadHole, surfaceAt } from "./course";
 import { LAYOUTS } from "./holes";
 import type { Surface } from "./course";
 import { CLUBS, PUTTER, canPunch, punched } from "./clubs";
+import type { Club } from "./clubs";
 import {
   STEP,
+  flightPath,
   makeBall,
   speedForCarry,
   speedForPutt,
   stepBall,
+  strike,
 } from "./physics";
-import type { Vec } from "./physics";
+import type { Strike, Vec } from "./physics";
 import { sounds } from "./sounds";
 
 export type Phase =
@@ -30,6 +33,41 @@ const CLEAN_CONTACT = 1.6; // percent either side of the line
 const PUTT_SCALES = [5, 10, 20, 40, 70, 120]; // feet
 const PUTT_PAST = 0.35; // yards, so a putt hit to the pin mark gets there
 const BEST_KEY = "golf-best-round";
+
+/** Which way the ball bends. The golfer is right-handed. */
+export const SHAPES = ["straight", "fade", "draw"] as const;
+export const SPINS = ["normal", "more", "less"] as const;
+export type Shape = (typeof SHAPES)[number];
+export type Spin = (typeof SPINS)[number];
+
+const BEND: Record<Shape, number> = { straight: 0, fade: 0.4, draw: -0.4 };
+// A fade lands softer than a draw, which runs.
+const SHAPE_SPIN: Record<Shape, number> = { straight: 1, fade: 1.08, draw: 0.9 };
+const SPIN: Record<Spin, number> = { normal: 1, more: 1.35, less: 0.6 };
+const MORE_SPIN_CARRY = 0.96; // it climbs instead of going forward
+const ROUGH_SPIN = 0.45; // grass between the club and the ball
+
+/** Backspin per yard a second of ball speed, worked out once for each club. */
+const spinRates = new Map<string, number>();
+function spinRate(club: Club) {
+  const key = `${club.name} ${club.carry}`;
+  let rate = spinRates.get(key);
+  if (rate === undefined) {
+    const launch = (club.launch * Math.PI) / 180;
+    rate = club.spin / 60;
+    for (let i = 0; i < 5; i++) {
+      rate = club.spin / speedForCarry(club.carry, { launch, spinRate: rate, curve: 0 });
+    }
+    spinRates.set(key, rate);
+  }
+  return rate;
+}
+
+/** How far right of its starting line a flight comes down, in radians. */
+function drift(path: Vec[]) {
+  const end = path[path.length - 1];
+  return Math.atan2(end.x, -end.z);
+}
 
 const LIE_POWER: Record<Surface, number> = {
   tee: 1,
@@ -91,6 +129,8 @@ export class Game {
   best = readBest(); // over a full round
   club = 0;
   punch = false;
+  shape: Shape = "straight";
+  spin: Spin = "normal";
   aim = 0; // radians, 0 is straight up the hole, positive is right
   turning = 0; // -1, 0 or 1 while an aim control is held
   puttScale = 20;
@@ -173,13 +213,51 @@ export class Game {
   /** Full-power distance in yards from the current lie. */
   get reach() {
     if (this.putting) return this.puttScale / 3;
-    return this.swinging.carry * this.liePower(this.club);
+    const spin = this.spin === "more" ? MORE_SPIN_CARRY : 1;
+    return this.swinging.carry * this.liePower(this.club) * spin;
   }
 
   /** The club in hand, as it behaves for the shot that's chosen. */
   private get swinging() {
     const club = CLUBS[this.club];
     return this.punch ? punched(club) : club;
+  }
+
+  /** How the chosen shot leaves the club when it's hit cleanly. */
+  private strikeAt(fraction: number): Strike {
+    const club = this.swinging;
+    const lie = this.lie;
+    let spin = SPIN[this.spin] * SHAPE_SPIN[this.shape];
+    if (lie === "rough" || lie === "out") spin *= ROUGH_SPIN;
+    spin *= 0.6 + 0.4 * Math.min(1, fraction / 0.7); // chips spin less
+    return {
+      launch: (club.launch * Math.PI) / 180,
+      spinRate: spinRate(club) * spin,
+      curve: BEND[this.shape],
+    };
+  }
+
+  private preview: { key: string; path: Vec[] } = { key: "", path: [] };
+
+  /**
+   * The flight of a full, clean shot on a calm day, drawn on the map. It ends
+   * on the aim line, so a fade or a draw starts off to one side.
+   */
+  get flight() {
+    const { club, punch, shape, spin, lie, aim } = this;
+    const key = [club, punch, shape, spin, lie, this.reach].join();
+    if (key !== this.preview.key) {
+      const shot = this.strikeAt(1);
+      this.preview = { key, path: flightPath(shot, speedForCarry(this.reach, shot)) };
+    }
+    const { path } = this.preview;
+    const turn = aim - drift(path);
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+    return path.map(({ x, z }) => ({
+      x: this.shotFrom.x + x * cos - z * sin,
+      z: this.shotFrom.z + x * sin + z * cos,
+    }));
   }
 
   get canPunch() {
@@ -264,6 +342,8 @@ export class Game {
     this.trail = [];
     this.shotFrom = { x, z };
     this.punch = false;
+    this.shape = "straight";
+    this.spin = "normal";
 
     if (lie === "green" || (lie === "fringe" && pin < 14)) {
       this.club = PUTTER;
@@ -318,10 +398,22 @@ export class Game {
     this.changed();
   }
 
-  choosePunch(punch: boolean) {
-    if (this.phase !== "aim" || (punch && !this.canPunch)) return;
+  togglePunch() {
+    if (this.canPunch) this.choose({ punch: !this.punch });
+  }
+
+  nextShape() {
+    this.choose({ shape: SHAPES[(SHAPES.indexOf(this.shape) + 1) % 3] });
+  }
+
+  nextSpin() {
+    this.choose({ spin: SPINS[(SPINS.indexOf(this.spin) + 1) % 3] });
+  }
+
+  private choose(shot: { punch?: boolean; shape?: Shape; spin?: Spin }) {
+    if (this.phase !== "aim" || this.putting) return;
     const following = this.aim === this.suggestedAim;
-    this.punch = punch;
+    Object.assign(this, shot);
     if (following) this.aim = this.suggestedAim;
     this.changed();
   }
@@ -419,29 +511,24 @@ export class Game {
     if (lie === "rough" || lie === "sand") miss *= 1.25;
 
     const fraction = (this.power / 100) * (1 - Math.abs(miss) * 0.12);
-    let direction = this.aim;
-    let speed: number;
-    let launch = 0;
     if (this.putting) {
-      speed = speedForPutt(this.reach * fraction + PUTT_PAST);
-      direction += miss * 0.05;
+      const direction = this.aim + miss * 0.05;
+      const speed = speedForPutt(this.reach * fraction + PUTT_PAST);
       ball.mode = "roll";
+      ball.spin = 0;
+      ball.time = 0;
+      ball.vel = {
+        x: Math.sin(direction) * speed,
+        y: 0,
+        z: -Math.cos(direction) * speed,
+      };
     } else {
-      launch = (club.launch * Math.PI) / 180;
-      speed = speedForCarry(this.reach * fraction, launch, club.lift);
-      direction += miss * 0.05;
-      ball.mode = "air";
+      const shot = this.strikeAt(fraction);
+      const speed = speedForCarry(this.reach * fraction, shot);
+      const direction = this.aim - drift(flightPath(shot, speed)) + miss * 0.05;
+      shot.curve += miss * (this.punch ? 0.25 : 0.45);
+      strike(ball, shot, speed, direction);
     }
-    ball.lift = club.lift;
-    ball.curve = miss * (this.punch ? 0.25 : 0.45);
-    ball.time = 0;
-    ball.bounces = 0;
-    ball.treesHit = [];
-    ball.vel = {
-      x: Math.sin(direction) * Math.cos(launch) * speed,
-      y: Math.sin(launch) * speed,
-      z: -Math.cos(direction) * Math.cos(launch) * speed,
-    };
 
     this.strokes++;
     this.leftover = 0;
