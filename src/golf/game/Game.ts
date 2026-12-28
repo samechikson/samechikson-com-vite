@@ -1,12 +1,5 @@
-import {
-  GREEN,
-  HOLE,
-  PINS,
-  TEE_CLUB,
-  centerlineAt,
-  heightAt,
-  surfaceAt,
-} from "./course";
+import { HOLE, heightAt, lineTarget, loadHole, surfaceAt } from "./course";
+import { LAYOUTS } from "./holes";
 import type { Surface } from "./course";
 import { CLUBS, PUTTER } from "./clubs";
 import {
@@ -21,12 +14,14 @@ import { sounds } from "./sounds";
 
 export type Phase =
   | "title"
+  | "loading" // the next hole is being built
   | "aim"
   | "power" // meter climbing, waiting for click two
   | "accuracy" // meter falling, waiting for click three
   | "flight"
   | "result"
-  | "done";
+  | "holed" // in, with another hole to play
+  | "done"; // the round is over
 
 const MPH_TO_YPS = 0.4889;
 const METER_SPEED = 92; // percent per second
@@ -34,7 +29,7 @@ const MAX_POWER = 110;
 const CLEAN_CONTACT = 1.6; // percent either side of the line
 const PUTT_SCALES = [5, 10, 20, 40, 70, 120]; // feet
 const PUTT_PAST = 0.35; // yards, so a putt hit to the pin mark gets there
-const BEST_KEY = "one-hole-golf-best";
+const BEST_KEY = "golf-best-round";
 
 const LIE_POWER: Record<Surface, number> = {
   tee: 1,
@@ -55,9 +50,10 @@ function readBest() {
   }
 }
 
-export function scoreName(strokes: number) {
+export function scoreName(strokes: number, par: number) {
   if (strokes === 1) return "Hole in one!";
   const names: Record<number, string> = {
+    [-3]: "Albatross!",
     [-2]: "Eagle!",
     [-1]: "Birdie!",
     0: "Par",
@@ -65,8 +61,14 @@ export function scoreName(strokes: number) {
     2: "Double bogey",
     3: "Triple bogey",
   };
-  const diff = strokes - HOLE.par;
+  const diff = strokes - par;
   return names[diff] ?? `${diff} over par`;
+}
+
+/** A score against par, the way a leaderboard shows it. */
+export function toPar(strokes: number, par: number) {
+  const diff = strokes - par;
+  return diff === 0 ? "E" : diff > 0 ? `+${diff}` : String(diff);
 }
 
 /**
@@ -78,12 +80,15 @@ export class Game {
   version = 0;
 
   ball = makeBall(0, 0);
-  cup = { x: GREEN.x, z: -GREEN.d };
+  cup = { x: 0, z: 0 };
   wind: Vec = { x: 0, y: 0, z: 0 };
   windMph = 0;
 
+  hole = 0; // index into LAYOUTS
   strokes = 0;
-  best = readBest();
+  /** Strokes taken on each hole, or null where one hasn't been played. */
+  scores: (number | null)[] = LAYOUTS.map(() => null);
+  best = readBest(); // over a full round
   club = 0;
   aim = 0; // radians, 0 is straight up the hole, positive is right
   turning = 0; // -1, 0 or 1 while an aim control is held
@@ -107,7 +112,7 @@ export class Game {
   private lastDry = { x: 0, z: 0 };
 
   constructor() {
-    this.newRound();
+    this.setUpHole();
     this.phase = "title";
   }
 
@@ -178,9 +183,48 @@ export class Game {
     return lie === "sand" && wedge ? 0.9 : LIE_POWER[lie];
   }
 
-  newRound() {
-    const pin = PINS[Math.floor(Math.random() * PINS.length)];
-    this.cup = { x: GREEN.x + pin[0], z: -(GREEN.d + pin[1]) };
+  /** Strokes and par so far, over the holes that have been finished. */
+  get total() {
+    let strokes = 0;
+    let par = 0;
+    this.scores.forEach((score, i) => {
+      if (score === null) return;
+      strokes += score;
+      par += LAYOUTS[i].par;
+    });
+    return { strokes, par };
+  }
+
+  /** Starts a round, on the first hole unless told otherwise. */
+  newRound(hole = 0) {
+    this.scores = LAYOUTS.map(() => null);
+    this.goToHole(hole);
+  }
+
+  nextHole() {
+    if (this.phase === "holed") this.goToHole(this.hole + 1);
+  }
+
+  /** Building a hole takes a moment, so the screen gets to say so first. */
+  private goToHole(hole: number) {
+    if (hole === this.hole) {
+      this.setUpHole();
+      return;
+    }
+    this.hole = hole;
+    this.setPhase("loading");
+    this.changed();
+    setTimeout(() => {
+      loadHole(hole);
+      this.changed(); // the scene rebuilds itself here
+      setTimeout(() => this.setUpHole(), 150);
+    }, 80);
+  }
+
+  private setUpHole() {
+    const { green, pins } = HOLE;
+    const pin = pins[Math.floor(Math.random() * pins.length)];
+    this.cup = { x: green.x + pin[0], z: -(green.d + pin[1]) };
     this.windMph = Math.round(2 + Math.random() * 10);
     const angle = Math.random() * Math.PI * 2;
     this.wind = {
@@ -216,19 +260,19 @@ export class Game {
       }
     }
     if (lie === "tee") {
-      this.club = CLUBS.findIndex((club) => club.name === TEE_CLUB);
+      this.club = CLUBS.findIndex((club) => club.name === HOLE.teeClub);
     }
     this.pickPuttScale();
     this.aim = this.suggestedAim;
     this.changed();
   }
 
-  /** At the pin if the club gets there, otherwise up the middle. */
+  /** At the pin if the club gets there, otherwise along the line of play. */
   private get suggestedAim() {
     const { x, z } = this.ball.pos;
     let target = this.cup;
     if (!this.putting && this.pinYards > this.reach + 25) {
-      target = centerlineAt(-z + this.reach);
+      target = lineTarget(x, z, this.reach);
     }
     return Math.atan2(target.x - x, -(target.z - z));
   }
@@ -290,6 +334,15 @@ export class Game {
 
   playAgain() {
     if (this.phase === "done") this.newRound();
+  }
+
+  /** Space bar and the big button both mean "carry on". */
+  carryOn() {
+    const finished = this.phase === "done" || this.phase === "holed";
+    if (finished && this.phaseTime < 0.6) return; // still pressing for the putt
+    if (this.phase === "done") this.playAgain();
+    else if (this.phase === "holed") this.nextHole();
+    else this.press();
   }
 
   update(frame: number) {
@@ -422,9 +475,17 @@ export class Game {
     const { ball, shotFrom } = this;
     if (ball.mode === "holed") {
       sounds.holed();
-      this.message = scoreName(this.strokes);
-      if (!this.best || this.strokes < this.best) {
-        this.best = this.strokes;
+      this.message = scoreName(this.strokes, HOLE.par);
+      this.scores[this.hole] = this.strokes;
+      if (this.hole < LAYOUTS.length - 1) {
+        this.setPhase("holed");
+        this.changed();
+        return;
+      }
+      const { strokes } = this.total;
+      const full = this.scores.every((score) => score !== null);
+      if (full && (!this.best || strokes < this.best)) {
+        this.best = strokes;
         try {
           localStorage.setItem(BEST_KEY, String(this.best));
         } catch {

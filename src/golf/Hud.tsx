@@ -4,11 +4,12 @@ import React, {
   useRef,
   useSyncExternalStore,
 } from "react";
-import { game, scoreName } from "./game/Game";
-import { BOUNDS, HOLE } from "./game/course";
+import { game, toPar } from "./game/Game";
+import { HOLE } from "./game/course";
 import { CLUBS } from "./game/clubs";
+import { LAYOUTS, PLACE } from "./game/holes";
 import { sounds } from "./game/sounds";
-import { courseMap } from "./scene/paint";
+import { paintings } from "./scene/paint";
 import { targetTag } from "./scene/Props";
 
 const METER_MIN = -15;
@@ -87,31 +88,33 @@ function Meter() {
   );
 }
 
-const MAP_CROP = { minX: -88, maxX: 72, minD: -20, maxD: 395 };
-const MAP_SCALE = 1; // drawn at twice its size on screen
-const MAP_WIDTH = (MAP_CROP.maxX - MAP_CROP.minX) * MAP_SCALE;
-const MAP_HEIGHT = (MAP_CROP.maxD - MAP_CROP.minD) * MAP_SCALE;
+const MAP_HEIGHT = 415; // pixels at most, shown at half that size
 
 function CourseMap() {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const { map, bounds } = HOLE;
+  const scale = Math.min(1, MAP_HEIGHT / (map.maxD - map.minD));
+  const width = Math.round((map.maxX - map.minX) * scale);
+  const height = Math.round((map.maxD - map.minD) * scale);
   useAnimationFrame(() => {
     const context = canvas.current?.getContext("2d");
     if (!context) return;
-    const perYard = courseMap.width / (BOUNDS.maxX - BOUNDS.minX);
+    const { course } = paintings();
+    const perYard = course.width / (bounds.maxX - bounds.minX);
     context.drawImage(
-      courseMap,
-      (MAP_CROP.minX - BOUNDS.minX) * perYard,
-      (BOUNDS.maxD - MAP_CROP.maxD) * perYard,
-      (MAP_CROP.maxX - MAP_CROP.minX) * perYard,
-      (MAP_CROP.maxD - MAP_CROP.minD) * perYard,
+      course,
+      (map.minX - bounds.minX) * perYard,
+      (bounds.maxD - map.maxD) * perYard,
+      (map.maxX - map.minX) * perYard,
+      (map.maxD - map.minD) * perYard,
       0,
       0,
-      MAP_WIDTH,
-      MAP_HEIGHT
+      width,
+      height
     );
     const at = (x: number, z: number): [number, number] => [
-      (x - MAP_CROP.minX) * MAP_SCALE,
-      (MAP_CROP.maxD + z) * MAP_SCALE,
+      (x - map.minX) * scale,
+      (map.maxD + z) * scale,
     ];
     const dot = (x: number, z: number, size: number, color: string) => {
       const [px, py] = at(x, z);
@@ -143,8 +146,9 @@ function CourseMap() {
     <canvas
       className="map"
       ref={canvas}
-      width={MAP_WIDTH}
-      height={MAP_HEIGHT}
+      width={width}
+      height={height}
+      style={{ width: width / 2 }}
       role="img"
       aria-label="Map of the hole"
     />
@@ -301,8 +305,7 @@ function useKeyboard() {
       switch (event.code) {
         case "Space":
           if (!event.repeat) {
-            if (game.phase === "done") game.playAgain();
-            else game.press();
+            game.carryOn();
           }
           break;
         case "ArrowLeft":
@@ -343,6 +346,41 @@ function useKeyboard() {
   }, []);
 }
 
+const sum = (numbers: number[]) => numbers.reduce((a, b) => a + b, 0);
+
+function Scorecard() {
+  const { strokes, par } = game.total;
+  return (
+    <table className="scorecard">
+      <tbody>
+        <tr>
+          <th scope="row">Hole</th>
+          {LAYOUTS.map((hole) => (
+            <td key={hole.number}>{hole.number}</td>
+          ))}
+          <td>Total</td>
+        </tr>
+        <tr>
+          <th scope="row">Par</th>
+          {LAYOUTS.map((hole) => (
+            <td key={hole.number}>{hole.par}</td>
+          ))}
+          <td>{sum(LAYOUTS.map((hole) => hole.par))}</td>
+        </tr>
+        <tr className="scores">
+          <th scope="row">Score</th>
+          {game.scores.map((score, i) => (
+            <td key={i}>{score ?? "–"}</td>
+          ))}
+          <td>
+            {strokes} ({toPar(strokes, par)})
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
 function Hud() {
   useSyncExternalStore(game.subscribe, () => game.version);
   const [, refresh] = useReducer((n: number) => n + 1, 0);
@@ -356,7 +394,7 @@ function Hud() {
           ◀ samechikson.com
         </a>
         <h1>
-          One Hole
+          Three Hole
           <br />
           Golf
         </h1>
@@ -370,21 +408,47 @@ function Hud() {
             <li>Click on the red line for a straight shot</li>
           </ol>
           <p>
-            Hole {HOLE.number}, {HOLE.place}
+            Holes 1 to {LAYOUTS.length}, {PLACE}
             <br />
-            Par {HOLE.par}, {HOLE.yards} yards
+            Par {sum(LAYOUTS.map((hole) => hole.par))},{" "}
+            {sum(LAYOUTS.map((hole) => hole.yards))} yards
           </p>
+          <div className="start-on">
+            Or start on
+            {LAYOUTS.slice(1).map((hole, i) => (
+              <button
+                key={hole.number}
+                aria-label={`Start on hole ${hole.number}`}
+                onClick={() => game.newRound(i + 1)}
+              >
+                {hole.number}
+              </button>
+            ))}
+          </div>
           <p className="keys">Keys: space to swing, arrows to aim and change club</p>
-          {game.best && <p>Your best: {game.best}</p>}
+          {game.best && <p>Your best round: {game.best}</p>}
         </div>
       </main>
     );
   }
 
-  const toPin =
-    phase === "done"
-      ? "In the hole"
-      : game.putting
+  if (phase === "loading") {
+    const next = LAYOUTS[game.hole];
+    return (
+      <div className="loading" role="status">
+        <h2>Hole {next.number}</h2>
+        <p>
+          Par {next.par}, {next.yards} yards
+        </p>
+      </div>
+    );
+  }
+
+  const holed = phase === "holed" || phase === "done";
+  const { strokes, par } = game.total;
+  const toPin = holed
+    ? "In the hole"
+    : game.putting
         ? `${Math.max(1, Math.round(game.pinYards * 3))} ft`
         : `${Math.round(game.pinYards)} yds`;
   const shot = phase === "aim" ? game.strokes + 1 : Math.max(1, game.strokes);
@@ -396,6 +460,7 @@ function Hud() {
           <div>
             <span>Hole {HOLE.number}</span>
             <span>Par {HOLE.par}</span>
+            {par > 0 && <span>{toPar(strokes, par)}</span>}
           </div>
           <div>
             <span>{ordinal(shot)} shot</span>
@@ -405,7 +470,7 @@ function Hud() {
         <div className="side">
           <div className="bar right">
             <div>
-              <span>{HOLE.place.split(",")[0]}</span>
+              <span>{PLACE.split(",")[0]}</span>
             </div>
           </div>
           <CourseMap />
@@ -429,22 +494,15 @@ function Hud() {
         </div>
       )}
 
-      {phase === "done" && (
+      {holed && (
         <div className="card" role="status">
           <h2>{game.message}</h2>
-          <p>
-            {game.strokes} {game.strokes === 1 ? "stroke" : "strokes"} on a par{" "}
-            {HOLE.par}
-          </p>
-          {game.best && game.best < game.strokes && (
-            <p>
-              Your best: {game.best} ({scoreName(game.best).toLowerCase()})
-            </p>
-          )}
-          <button className="swing" onClick={() => game.playAgain()}>
-            Play again
+          <Scorecard />
+          {phase === "done" && game.best && <p>Your best round: {game.best}</p>}
+          <button className="swing" onClick={() => game.carryOn()}>
+            {phase === "done" ? "Play again" : "Next hole"}
           </button>
-          <a href="/">Back to samechikson.com</a>
+          {phase === "done" && <a href="/">Back to samechikson.com</a>}
         </div>
       )}
 

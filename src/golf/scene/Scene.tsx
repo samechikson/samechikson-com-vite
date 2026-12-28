@@ -1,8 +1,8 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import React, { useRef } from "react";
+import React, { useRef, useSyncExternalStore } from "react";
 import * as THREE from "three";
 import { game } from "../game/Game";
-import { heightAt } from "../game/course";
+import { HOLE, heightAt } from "../game/course";
 import CameraRig from "./CameraRig";
 import Golfer from "./Golfer";
 import { Ball, Flag, Markers, Trail } from "./Props";
@@ -60,6 +60,18 @@ function Sun() {
   );
 }
 
+/** The parts that are built for one hole and thrown away after it. */
+function Hole() {
+  const number = useSyncExternalStore(game.subscribe, () => HOLE.number);
+  return (
+    <group key={number}>
+      <Terrain />
+      <Trees />
+      <Markers />
+    </group>
+  );
+}
+
 function Scene() {
   return (
     <div id="canvas-container">
@@ -81,10 +93,8 @@ function Scene() {
         <KeepUp />
         <CameraRig />
         <Sky />
-        <Terrain />
-        <Trees />
+        <Hole />
         <Flag />
-        <Markers />
         <Golfer />
         <Trail />
         <Ball />

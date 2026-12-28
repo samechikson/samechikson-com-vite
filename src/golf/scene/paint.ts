@@ -2,10 +2,7 @@
 // uses the same canvas as its course map.
 
 import {
-  BOUNDS,
-  DRY_PATCHES,
-  GREEN,
-  PATHS,
+  HOLE,
   isMown,
   seededRandom,
   surfaceAt,
@@ -59,7 +56,6 @@ function paint(
     }
   }
 
-
   for (let py = 0; py < canvas.height; py++) {
     // The top row of the canvas is the far end of the hole.
     const d = minD + depth - (py + 0.5) / perYard;
@@ -105,39 +101,25 @@ function paint(
 }
 
 /** The green again at a finer scale, for when the camera is down on it. */
-export const GREEN_PATCH = {
-  minX: GREEN.x - 32,
-  minD: GREEN.d - 32,
-  size: 64,
-};
-
-export const greenMap = paint(
-  GREEN_PATCH.minX,
-  GREEN_PATCH.minD,
-  GREEN_PATCH.size,
-  GREEN_PATCH.size,
-  16
-).canvas;
+function paintGreen() {
+  const size = 64;
+  const minX = HOLE.green.x - size / 2;
+  const minD = HOLE.green.d - size / 2;
+  return { minX, minD, size, map: paint(minX, minD, size, size, 16).canvas };
+}
 
 const MAP_SCALE = 4;
-const course = paint(
-  BOUNDS.minX,
-  BOUNDS.minD,
-  BOUNDS.maxX - BOUNDS.minX,
-  BOUNDS.maxD - BOUNDS.minD,
-  MAP_SCALE
-);
 const SHADE = "14, 30, 16";
 
-/** A soft round spot of color on the course map. */
+/** A soft round spot of color. */
 function blob(
+  context: CanvasRenderingContext2D,
   x: number,
   y: number,
   radius: number,
   color: string,
   strength: number
 ) {
-  const { context } = course;
   const fade = context.createRadialGradient(x, y, radius * 0.2, x, y, radius);
   fade.addColorStop(0, `rgba(${color}, ${strength})`);
   fade.addColorStop(1, `rgba(${color}, 0)`);
@@ -145,14 +127,22 @@ function blob(
   context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
 }
 
-{
-  const { context } = course;
+function paintCourse() {
+  const { bounds, dryPatches, paths } = HOLE;
+  const { canvas, context } = paint(
+    bounds.minX,
+    bounds.minD,
+    bounds.maxX - bounds.minX,
+    bounds.maxD - bounds.minD,
+    MAP_SCALE
+  );
   const at = (x: number, d: number): [number, number] => [
-    (x - BOUNDS.minX) * MAP_SCALE,
-    (BOUNDS.maxD - d) * MAP_SCALE,
+    (x - bounds.minX) * MAP_SCALE,
+    (bounds.maxD - d) * MAP_SCALE,
   ];
-  const random = seededRandom(17);
-  for (const { x, d, rx, rd, rot } of DRY_PATCHES) {
+
+  let random = seededRandom(17);
+  for (const { x, d, rx, rd, rot } of dryPatches) {
     for (let i = 0; i < 46; i++) {
       const angle = random() * Math.PI * 2;
       const reach = Math.sqrt(random()) * 0.85;
@@ -162,31 +152,34 @@ function blob(
         x + u * Math.cos(rot) - v * Math.sin(rot),
         d + u * Math.sin(rot) + v * Math.cos(rot)
       );
-      blob(px, py, (1.5 + random() * 3) * MAP_SCALE, "160, 140, 86", 0.2);
+      const radius = (1.5 + random() * 3) * MAP_SCALE;
+      blob(context, px, py, radius, "160, 140, 86", 0.2);
     }
   }
+
   context.strokeStyle = "#cfc6ad";
   context.lineWidth = 2.5 * MAP_SCALE;
   context.lineJoin = context.lineCap = "round";
-  for (const path of PATHS) {
+  for (const path of paths) {
     context.beginPath();
     path.forEach(([x, d]) => context.lineTo(...at(x, d)));
     context.stroke();
   }
-}
-// Baked tree shadows, falling away from the sun: a soft pool with a dappled
-// edge, built from overlapping blobs.
-{
-  const random = seededRandom(13);
+
+  // Tree shadows, falling away from the sun: a soft pool with a dappled edge,
+  // built from overlapping blobs.
+  random = seededRandom(13);
   for (const tree of trees) {
     const radius = tree.radius * MAP_SCALE;
-    const px = (tree.x - BOUNDS.minX) * MAP_SCALE + radius * 0.7;
-    const py = (BOUNDS.maxD + tree.z) * MAP_SCALE - radius * 0.35;
-    blob(px, py, radius * 1.15, SHADE, 0.5);
+    const [left, top] = at(tree.x, -tree.z);
+    const px = left + radius * 0.7;
+    const py = top - radius * 0.35;
+    blob(context, px, py, radius * 1.15, SHADE, 0.5);
     for (let i = 0; i < 12; i++) {
       const angle = random() * Math.PI * 2;
       const reach = radius * (0.5 + random() * 0.65);
       blob(
+        context,
         px + Math.cos(angle) * reach,
         py + Math.sin(angle) * reach,
         radius * (0.16 + random() * 0.2),
@@ -195,5 +188,19 @@ function blob(
       );
     }
   }
+  return canvas;
 }
-export const courseMap = course.canvas;
+
+let painted: {
+  hole: number;
+  course: HTMLCanvasElement;
+  green: ReturnType<typeof paintGreen>;
+} | null = null;
+
+/** The pictures of the hole being played, painted the first time they're used. */
+export function paintings() {
+  if (painted?.hole !== HOLE.number) {
+    painted = { hole: HOLE.number, course: paintCourse(), green: paintGreen() };
+  }
+  return painted;
+}

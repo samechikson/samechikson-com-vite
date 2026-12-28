@@ -234,7 +234,7 @@ function Golfer() {
     const z = shotFrom.z - sin * (STANCE + 0.03) + cos * behind;
     root.current.position.set(x, heightAt(x, z), z);
     root.current.rotation.y = -aim;
-    root.current.visible = phase !== "done" && phase !== "title";
+    root.current.visible = !["holed", "done", "title", "loading"].includes(phase);
     if (!root.current.visible) return;
 
     const { pose } = v;

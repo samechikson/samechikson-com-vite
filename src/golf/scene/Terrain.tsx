@@ -1,42 +1,39 @@
 import { useFrame } from "@react-three/fiber";
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { game } from "../game/Game";
 import {
-  BOUNDS,
   CELL,
   COLS,
-  GREEN,
-  PONDS,
+  HOLE,
   ROWS,
   WATER_LEVEL,
+  greenRange,
   heights,
   slopeAt,
   surfaceAt,
 } from "../game/course";
-import { GREEN_PATCH, courseMap, greenMap } from "./paint";
+import { paintings } from "./paint";
 import { canvasTexture, grassTexture, smoothTexture } from "./textures";
 
 const GRID_OPACITY = 0.7;
 const gridStrength = { value: 0 };
 const gridTime = { value: 0 };
 const SLOPES = 52; // yards across the area the putting grid covers
-const SLOPES_X = Math.floor(GREEN.x) - SLOPES / 2;
-const SLOPES_D = Math.floor(GREEN.d) - SLOPES / 2;
 
 /**
  * The slope along each line of the putting grid, one texel per square: red is
  * the slope of its bottom edge toward +x, green of its left edge up the hole.
  * Blue and alpha say whether each of those edges is on the green at all.
  */
-function slopeTexture() {
+function slopeTexture(minX: number, minD: number) {
   const onGreen = (x: number, d: number) =>
     ["green", "fringe"].includes(surfaceAt(x, -d)) ? 1 : 0;
   const data = new Float32Array(SLOPES * SLOPES * 4);
   for (let r = 0; r < SLOPES; r++) {
     for (let c = 0; c < SLOPES; c++) {
-      const x = SLOPES_X + c;
-      const d = SLOPES_D + r;
+      const x = minX + c;
+      const d = minD + r;
       const i = (r * SLOPES + c) * 4;
       data[i] = slopeAt(x + 0.5, -d).x;
       data[i + 1] = -slopeAt(x, -d - 0.5).z;
@@ -56,15 +53,19 @@ function slopeTexture() {
 }
 
 function buildLand() {
+  const { bounds, green } = HOLE;
+  const { course, green: patch } = paintings();
+  const slopesX = Math.floor(green.x) - SLOPES / 2;
+  const slopesD = Math.floor(green.d) - SLOPES / 2;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
   for (let r = 0; r <= ROWS; r++) {
     for (let c = 0; c <= COLS; c++) {
       positions.push(
-        BOUNDS.minX + c * CELL,
+        bounds.minX + c * CELL,
         heights[r * (COLS + 1) + c],
-        -(BOUNDS.minD + r * CELL)
+        -(bounds.minD + r * CELL)
       );
       uvs.push(c / COLS, r / ROWS);
       if (r < ROWS && c < COLS) {
@@ -85,12 +86,14 @@ function buildLand() {
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
 
-  const greenTexture = smoothTexture(greenMap);
+  const greenTexture = smoothTexture(patch.map);
   const grass = grassTexture();
-  const slopes = slopeTexture();
+  const slopes = slopeTexture(slopesX, slopesD);
   const material = new THREE.MeshLambertMaterial({
-    map: smoothTexture(courseMap),
+    map: smoothTexture(course),
   });
+  // The shader has this hole's numbers written into it, so holes can't share.
+  material.customProgramCacheKey = () => `land-${HOLE.number}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGreen = { value: greenTexture };
     shader.uniforms.uGrass = { value: grass };
@@ -132,7 +135,7 @@ function buildLand() {
         "#include <map_fragment>",
         /* glsl */ `#include <map_fragment>
         vec2 land = vec2(vLand.x, -vLand.z);
-        vec2 patchUv = (land - vec2(${GREEN_PATCH.minX.toFixed(1)}, ${GREEN_PATCH.minD.toFixed(1)})) / ${GREEN_PATCH.size.toFixed(1)};
+        vec2 patchUv = (land - vec2(${patch.minX.toFixed(1)}, ${patch.minD.toFixed(1)})) / ${patch.size.toFixed(1)};
         vec4 greenColor = texture2D(uGreen, patchUv);
         if (all(greaterThan(patchUv, vec2(0.0))) && all(lessThan(patchUv, vec2(1.0)))) {
           diffuseColor.rgb = greenColor.rgb;
@@ -156,10 +159,10 @@ function buildLand() {
         // low, and beads roll downhill, faster and bigger where it is steeper.
         // Drawn after the lighting, so shade doesn't dull it.
         vec2 pixel = max(fwidth(land), vec2(0.004));
-        if (uGrid > 0.003 && distance(land, vec2(${GREEN.x.toFixed(1)}, ${GREEN.d.toFixed(1)})) < 25.0) {
+        if (uGrid > 0.003 && distance(land, vec2(${green.x.toFixed(1)}, ${green.d.toFixed(1)})) < 25.0) {
           vec2 square = floor(land + 0.5);
           vec2 cell = abs(land - square);
-          vec2 origin = vec2(${SLOPES_X.toFixed(1)}, ${SLOPES_D.toFixed(1)});
+          vec2 origin = vec2(${slopesX.toFixed(1)}, ${slopesD.toFixed(1)});
           vec2 across = vec2(floor(land.x), square.y);
           vec2 up = vec2(square.x, floor(land.y));
           vec4 edgeX = texture2D(uSlopes, (across - origin + 0.5) / ${SLOPES.toFixed(1)});
@@ -177,7 +180,7 @@ function buildLand() {
             bead((land - up).yx, edgeD.g, blur) * far.x
           );
 
-          float high = clamp((vLand.y - 2.1) / 0.6, 0.0, 1.0);
+          float high = clamp((vLand.y - ${greenRange.low.toFixed(3)}) / ${(greenRange.high - greenRange.low).toFixed(3)}, 0.0, 1.0);
           vec3 tint = mix(
             vec3(0.95),
             high < 0.5 ? vec3(0.0, 0.06, 0.9) : vec3(0.95, 0.02, 0.01),
@@ -190,7 +193,8 @@ function buildLand() {
         #include <opaque_fragment>`
       );
   };
-  return { geometry, material };
+  const textures = [material.map!, greenTexture, grass, slopes];
+  return { geometry, material, textures };
 }
 
 const waterTexture = canvasTexture(256, 256, (context) => {
@@ -217,6 +221,15 @@ function Terrain() {
     []
   );
 
+  useEffect(
+    () => () => {
+      land.geometry.dispose();
+      land.material.dispose();
+      land.textures.forEach((texture) => texture.dispose());
+    },
+    [land]
+  );
+
   useFrame(({ clock }) => {
     const reading =
       game.putting && (game.phase === "aim" || game.phase === "power");
@@ -228,7 +241,7 @@ function Terrain() {
   return (
     <>
       <mesh geometry={land.geometry} material={land.material} receiveShadow />
-      {PONDS.map((pond, i) => (
+      {HOLE.ponds.map((pond, i) => (
         <mesh
           key={i}
           material={water}

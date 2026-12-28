@@ -74,7 +74,7 @@ function Sidepanel({}: Props) {
             >
               <img width={32} src={behanceIcon} alt="Behance Icon" />
             </a>
-            <a href="/golf/" title="Play a hole of golf" className="tooltip">
+            <a href="/golf/" title="Play three holes of golf" className="tooltip">
               <img width={32} src={golfGameIcon} alt="Golf Game Icon" />
             </a>
           </div>

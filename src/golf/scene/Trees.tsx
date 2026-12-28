@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { seededRandom, trees } from "../game/course";
@@ -189,6 +189,19 @@ function Trees() {
     }
     return result;
   }, []);
+
+  useEffect(
+    () => () => {
+      for (const mesh of meshes) {
+        const material = mesh.material as THREE.MeshLambertMaterial;
+        mesh.geometry.dispose();
+        material.map?.dispose();
+        material.dispose();
+        mesh.dispose();
+      }
+    },
+    [meshes]
+  );
 
   return (
     <>
