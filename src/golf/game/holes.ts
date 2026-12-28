@@ -33,6 +33,8 @@ export type Layout = {
   fairways: Point[][];
   /** Parts of the holes on either side. */
   neighbors: Point[][];
+  /** The green of another hole, if it's in view. It plays as fairway. */
+  otherGreen?: Point[];
   /** The middle of the green, its height, and how it tilts. */
   green: { x: number; d: number; height: number; tiltX: number; tiltD: number };
   greenEdge: Point[];
@@ -657,7 +659,7 @@ const FIFTH: Layout = {
   par: 5,
   yards: 550,
   teeClub: "Driver",
-  bounds: { minX: -110, maxX: 110, minD: -60, maxD: 616 },
+  bounds: { minX: -110, maxX: 110, minD: -60, maxD: 690 },
   map: { minX: -64, maxX: 64, minD: -16, maxD: 574 },
   green: { x: -2, d: 540, height: 8.6, tiltX: -0.012, tiltD: 0.014 },
   pins: [
@@ -684,6 +686,12 @@ const FIFTH: Layout = {
       [50, 180], [53, 240], [48, 280], [49, 310], [51, 350], [58, 380],
       [62, 405], [78, 405], [78, 180],
     ],
+  ],
+  // The 7th green is just behind. The photo stops short of it, so its outline
+  // is a guess.
+  otherGreen: [
+    [-16, 604], [-13, 594], [-4, 590], [6, 592], [12, 600], [11, 611],
+    [4, 619], [-7, 620], [-14, 614],
   ],
   greenEdge: [
     [-2, 556], [5, 552], [8, 543], [7, 533], [3, 526], [-5, 526], [-9, 534],
@@ -749,10 +757,6 @@ const FIFTH: Layout = {
     [
       [-40, -54], [40, -54], [40, -11], [-40, -11],
     ],
-    // behind the green
-    [
-      [-98, 582], [98, 582], [98, 610], [-98, 610],
-    ],
     // across the next hole
     [
       [84, 170], [104, 170], [104, 430], [84, 430],
@@ -770,13 +774,16 @@ const FIFTH: Layout = {
   teeHeight: 2.3 + FIFTH_DROP,
   // Off a high tee into a shallow valley, then up 20 feet in the last 20 yards
   // to a green on a shelf: a bank above it on the left, a steep drop right.
+  // Past the green it's open ground to the 7th green.
   land: (x, d) => {
     const middle = -22 + 18 * smoothstep(210, 340, d) + 6 * smoothstep(430, 480, d);
     const off = x - middle;
     const valley =
       5.5 * smoothstep(12, 60, Math.abs(off)) * smoothstep(40, 170, d);
     const shelf = smoothstep(498, 526, d);
-    const bank = 5 * smoothstep(-10, -32, x) - 6.2 * smoothstep(7, 19, x);
+    const bank =
+      (5 * smoothstep(-10, -32, x) - 6.2 * smoothstep(7, 19, x)) *
+      (1 - smoothstep(565, 600, d));
     return (
       2 +
       // already falling at the tee, so the valley is in view from there
@@ -795,7 +802,7 @@ const SIXTH: Layout = {
   teeClub: "3 Iron",
   bounds: { minX: -100, maxX: 100, minD: -56, maxD: 264 },
   map: { minX: -52, maxX: 56, minD: -20, maxD: 224 },
-  green: { x: 0, d: 192, height: 2.5, tiltX: 0.004, tiltD: 0.006 },
+  green: { x: 0, d: 192, height: 4.7, tiltX: 0.004, tiltD: 0.006 },
   pins: [
     [0, 8], [7, 2], [-5, 7], [4, -4],
   ],
@@ -880,9 +887,12 @@ const SIXTH: Layout = {
   ],
   treeHeight: [17, 25],
   clearance: 5,
-  teeHeight: 2.8,
+  teeHeight: 6.5,
+  // Down into a dip, then back up to a green a little lower than the tee.
   land: (x, d) =>
-    2 +
+    6.3 -
+    5.1 * smoothstep(8, 78, d) +
+    3.4 * smoothstep(92, 138, d) +
     0.35 * Math.sin(x / 38 + 1) * Math.cos(d / 45) +
     0.2 * Math.sin(d / 27 - x / 33),
 };

@@ -187,6 +187,7 @@ export let trees: Tree[] = [];
 let fairways: Shape[] = [];
 let neighbors: Shape[] = [];
 let greenEdge: Shape;
+let otherGreen: Shape | null = null;
 let bunkers: Shape[] = [];
 
 /** Height of the low-poly mesh, so the ball sits on what is drawn. */
@@ -237,6 +238,7 @@ export function surfaceAt(x: number, z: number): Surface {
   if (green < 2) return "fringe";
   if (Math.abs(x) < 4.5 && Math.abs(d) < 5.5) return "tee";
   if (fairways.some((fairway) => inside(fairway, x, d))) return "fairway";
+  if (isOtherGreen(x, d)) return "fairway";
   if (lineDistance(x, d) > OUT_OF_BOUNDS) return "out";
   return neighbors.some((other) => inside(other, x, d)) ? "fairway" : "rough";
 }
@@ -244,6 +246,11 @@ export function surfaceAt(x: number, z: number): Surface {
 /** For painting: the holes next door stay mown even where they're out. */
 export function isMown(x: number, d: number) {
   return neighbors.some((other) => inside(other, x, d));
+}
+
+/** For painting: another hole's green looks like one, but plays as fairway. */
+export function isOtherGreen(x: number, d: number) {
+  return otherGreen !== null && inside(otherGreen, x, d);
 }
 
 export type Tree = {
@@ -301,6 +308,7 @@ export function loadHole(index: number) {
   neighbors = HOLE.neighbors.map((corners) => outline(corners));
   bunkers = HOLE.bunkers.map((corners) => outline(corners));
   greenEdge = outline(HOLE.greenEdge);
+  otherGreen = HOLE.otherGreen ? outline(HOLE.otherGreen) : null;
 
   COLS = (bounds.maxX - bounds.minX) / CELL;
   ROWS = (bounds.maxD - bounds.minD) / CELL;

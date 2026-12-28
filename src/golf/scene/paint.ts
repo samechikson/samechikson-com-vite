@@ -4,6 +4,7 @@
 import {
   HOLE,
   isMown,
+  isOtherGreen,
   seededRandom,
   surfaceAt,
   trees,
@@ -45,6 +46,7 @@ function paint(
   const lookup = (px: number, py: number): Surface => {
     const x = minX + (px + 0.5) / perYard;
     const d = minD + depth - (py + 0.5) / perYard;
+    if (isOtherGreen(x, d)) return "green";
     const surface = surfaceAt(x, -d);
     return surface === "out" && isMown(x, d) ? "fairway" : surface;
   };
