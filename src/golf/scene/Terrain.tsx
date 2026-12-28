@@ -17,6 +17,7 @@ import {
 import { GREEN_PATCH, courseMap, greenMap } from "./paint";
 import { canvasTexture, grassTexture, smoothTexture } from "./textures";
 
+const GRID_OPACITY = 0.7;
 const gridStrength = { value: 0 };
 const gridTime = { value: 0 };
 const SLOPES = 52; // yards across the area the putting grid covers
@@ -182,9 +183,9 @@ function buildLand() {
             high < 0.5 ? vec3(0.0, 0.06, 0.9) : vec3(0.95, 0.02, 0.01),
             smoothstep(0.03, 0.32, abs(high - 0.5))
           );
-          outgoingLight = mix(outgoingLight, vec3(0.0, 0.02, 0.0), edge * uGrid * 0.45);
-          outgoingLight = mix(outgoingLight, tint, line * uGrid * 0.95);
-          outgoingLight = mix(outgoingLight, tint, beads * uGrid);
+          float show = uGrid * ${GRID_OPACITY.toFixed(2)};
+          outgoingLight = mix(outgoingLight, vec3(0.0, 0.02, 0.0), edge * show * 0.45);
+          outgoingLight = mix(outgoingLight, tint, max(line, beads) * show);
         }
         #include <opaque_fragment>`
       );
