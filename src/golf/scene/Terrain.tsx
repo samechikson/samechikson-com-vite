@@ -117,7 +117,7 @@ function buildLand() {
           float steep = abs(slope);
           float at = fract(-slope * 50.0 * uTime);
           float ends = smoothstep(0.0, 0.12, at) * smoothstep(1.0, 0.88, at);
-          float size = max(mix(0.065, 0.11, smoothstep(0.004, 0.03, steep)), pixel * 2.0)
+          float size = max(mix(0.06, 0.088, smoothstep(0.004, 0.03, steep)), pixel * 1.9)
             * ends * smoothstep(0.002, 0.004, steep);
           float body = 1.0 - smoothstep(size - pixel, size + pixel * 0.5, length(p - vec2(at, 0.0)));
           float behind = (p.x - at) * sign(slope) / 0.42;
@@ -163,7 +163,7 @@ function buildLand() {
           vec2 up = vec2(square.x, floor(land.y));
           vec4 edgeX = texture2D(uSlopes, (across - origin + 0.5) / ${SLOPES.toFixed(1)});
           vec4 edgeD = texture2D(uSlopes, (up - origin + 0.5) / ${SLOPES.toFixed(1)});
-          vec2 thick = max(vec2(0.022), pixel * 0.8);
+          vec2 thick = max(vec2(0.015), pixel * 0.7);
           vec2 lines = 1.0 - smoothstep(thick, thick + pixel, cell);
           vec2 edges = 1.0 - smoothstep(thick * 2.0, thick * 2.0 + pixel, cell);
           // Lines too far away to resolve fade out, and none leave the green.
@@ -184,7 +184,7 @@ function buildLand() {
           );
           outgoingLight = mix(outgoingLight, vec3(0.0, 0.02, 0.0), edge * uGrid * 0.45);
           outgoingLight = mix(outgoingLight, tint, line * uGrid * 0.95);
-          outgoingLight = mix(outgoingLight, vec3(1.0, 0.95, 0.25), beads * uGrid);
+          outgoingLight = mix(outgoingLight, tint, beads * uGrid);
         }
         #include <opaque_fragment>`
       );
