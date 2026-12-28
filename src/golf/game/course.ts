@@ -152,6 +152,7 @@ function landHeight(x: number, z: number) {
       green.height +
       green.tiltD * dd +
       green.tiltX * dx +
+      (green.shape?.(dx, dd) ?? 0) +
       0.09 * Math.sin(dx / 4.5) * Math.cos(dd / 5.5);
     h = mix(surface, h, smoothstep(1, 16, off));
   }
@@ -187,7 +188,8 @@ export let trees: Tree[] = [];
 let fairways: Shape[] = [];
 let neighbors: Shape[] = [];
 let greenEdge: Shape;
-let otherGreen: Shape | null = null;
+let otherGreens: Shape[] = [];
+let outside: Shape | null = null;
 let bunkers: Shape[] = [];
 
 /** Height of the low-poly mesh, so the ball sits on what is drawn. */
@@ -234,6 +236,7 @@ export function surfaceAt(x: number, z: number): Surface {
   }
   const green = edgeDistance(greenEdge, x, d, 3);
   if (green < 0) return "green";
+  if (outside && inside(outside, x, d)) return "out";
   if (bunkers.some((bunker) => inside(bunker, x, d))) return "sand";
   if (green < 2) return "fringe";
   if (Math.abs(x) < 4.5 && Math.abs(d) < 5.5) return "tee";
@@ -250,7 +253,7 @@ export function isMown(x: number, d: number) {
 
 /** For painting: another hole's green looks like one, but plays as fairway. */
 export function isOtherGreen(x: number, d: number) {
-  return otherGreen !== null && inside(otherGreen, x, d);
+  return otherGreens.some((other) => inside(other, x, d));
 }
 
 export type Tree = {
@@ -308,7 +311,18 @@ export function loadHole(index: number) {
   neighbors = HOLE.neighbors.map((corners) => outline(corners));
   bunkers = HOLE.bunkers.map((corners) => outline(corners));
   greenEdge = outline(HOLE.greenEdge);
-  otherGreen = HOLE.otherGreen ? outline(HOLE.otherGreen) : null;
+  otherGreens = (HOLE.otherGreens ?? []).map((corners) => outline(corners));
+  const { boundary } = HOLE;
+  outside = boundary
+    ? outline(
+        [
+          ...boundary,
+          [bounds.maxX, boundary[boundary.length - 1][1]],
+          [bounds.maxX, boundary[0][1]],
+        ],
+        0
+      )
+    : null;
 
   COLS = (bounds.maxX - bounds.minX) / CELL;
   ROWS = (bounds.maxD - bounds.minD) / CELL;

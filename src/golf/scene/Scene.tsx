@@ -5,7 +5,7 @@ import { game } from "../game/Game";
 import { HOLE, heightAt } from "../game/course";
 import CameraRig from "./CameraRig";
 import Golfer from "./Golfer";
-import { Ball, Flag, Markers, Trail } from "./Props";
+import { Ball, Flag, Markers, Stakes, Trail } from "./Props";
 import Sky, { HAZE } from "./Sky";
 import Terrain from "./Terrain";
 import Trees from "./Trees";
@@ -68,6 +68,7 @@ function Hole() {
       <Terrain />
       <Trees />
       <Markers />
+      <Stakes />
     </group>
   );
 }

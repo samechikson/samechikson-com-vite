@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import React, { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { game } from "../game/Game";
-import { floorAt, heightAt } from "../game/course";
+import { HOLE, floorAt, heightAt } from "../game/course";
 import { CUP_RADIUS } from "../game/physics";
 
 const basic = (options: THREE.MeshBasicMaterialParameters) =>
@@ -176,6 +176,47 @@ export function Flag() {
         castShadow
       />
     </group>
+  );
+}
+
+/** Spots 12 yards apart along the hole's out of bounds line. */
+function stakeSpots() {
+  const spots: [number, number][] = [];
+  const line = HOLE.boundary ?? [];
+  let next = 0; // yards along this stretch to the next stake
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ad] = line[i - 1];
+    const [bx, bd] = line[i];
+    const length = Math.hypot(bx - ax, bd - ad);
+    for (; next < length; next += 12) {
+      const t = next / length;
+      spots.push([ax + (bx - ax) * t, ad + (bd - ad) * t]);
+    }
+    next -= length;
+  }
+  return spots;
+}
+
+/** White stakes, a little bigger than life so they show from the fairway. */
+export function Stakes() {
+  const spots = useMemo(stakeSpots, []);
+  const white = useMemo(
+    () => new THREE.MeshLambertMaterial({ color: "#ffffff" }),
+    []
+  );
+  return (
+    <>
+      {spots.map(([x, d], i) => (
+        <mesh
+          key={i}
+          material={white}
+          position={[x, heightAt(x, -d) + 0.55, -d]}
+          castShadow
+        >
+          <boxGeometry args={[0.16, 1.3, 0.16]} />
+        </mesh>
+      ))}
+    </>
   );
 }
 

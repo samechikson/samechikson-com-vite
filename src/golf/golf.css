@@ -547,10 +547,30 @@ a {
     padding: 24px 14px;
   }
 
+  .scorecard {
+    font-size: 17px;
+  }
+
   .scorecard th,
   .scorecard td {
-    min-width: 34px;
-    padding: 5px 6px;
+    min-width: 25px;
+    padding: 5px 3px;
+  }
+
+  .start-on {
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 6px;
+  }
+
+  .start-on span {
+    flex-basis: 100%;
+  }
+
+  .start-on button {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
   }
 
   .bar.right {

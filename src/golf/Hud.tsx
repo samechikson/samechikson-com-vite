@@ -425,7 +425,7 @@ function Hud() {
           ◀ samechikson.com
         </a>
         <h1>
-          Six Hole
+          Nine Hole
           <br />
           Golf
         </h1>
@@ -445,7 +445,7 @@ function Hud() {
             {sum(LAYOUTS.map((hole) => hole.yards))} yards
           </p>
           <div className="start-on">
-            Or start on
+            <span>Or start on</span>
             {LAYOUTS.slice(1).map((hole, i) => (
               <button
                 key={hole.number}

@@ -264,7 +264,12 @@ function Terrain() {
           position={[pond.x, WATER_LEVEL, -pond.d]}
           rotation={[-Math.PI / 2, 0, 0]}
         >
-          <planeGeometry args={[pond.rd * 2.7, pond.rd * 2.7]} />
+          <planeGeometry
+            args={[
+              Math.max(pond.rx, pond.rd) * 2.7,
+              Math.max(pond.rx, pond.rd) * 2.7,
+            ]}
+          />
         </mesh>
       ))}
       <mesh
