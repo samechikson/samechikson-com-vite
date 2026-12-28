@@ -53,15 +53,17 @@ const UP = new THREE.Vector3(0, 1, 0);
 const cloth = (color: string) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
 
+/** Dressed like Sam: yellow cap, navy T-shirt, grey trousers, gum soles. */
 function makeMaterials() {
   return {
-    skin: new THREE.MeshStandardMaterial({ color: "#c98f68", roughness: 0.6 }),
-    shirt: cloth("#dda52c"),
-    trousers: cloth("#33415c"),
-    belt: new THREE.MeshStandardMaterial({ color: "#1c1a19", roughness: 0.45 }),
-    white: cloth("#eeebe0"),
-    sole: cloth("#40413f"),
-    hair: cloth("#3b2a1e"),
+    skin: new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.6 }),
+    head: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
+    brow: cloth("#5d4030"),
+    shirt: cloth("#25304f"),
+    trousers: cloth("#4a4a5a"),
+    cap: cloth("#e3ea2c"),
+    white: cloth("#f1efe8"),
+    sole: cloth("#b98a4e"),
     dark: cloth("#1d1a18"),
     steel: new THREE.MeshStandardMaterial({
       color: "#d4d9dd",
@@ -75,19 +77,36 @@ function makeMaterials() {
   };
 }
 
-/** A head in profile: long skull, narrower jaw, tucked nape. */
+const SKIN = "#d09a78";
+const STUBBLE = "#a98068";
+
+/**
+ * A head in profile: long skull, narrower jaw, tucked nape. The scalp and jaw
+ * are shaded for a shaved head and a day or two of beard.
+ */
 function skullGeometry() {
-  const geometry = new THREE.SphereGeometry(1, 32, 24);
+  // Turned so the seam is behind an ear, not down the back of the head.
+  const geometry = new THREE.SphereGeometry(1, 48, 36).rotateY(Math.PI / 2);
   const position = geometry.attributes.position;
+  const skin = new THREE.Color(SKIN);
+  const stubble = new THREE.Color(STUBBLE);
+  const shade = new THREE.Color();
+  const colors = new Float32Array(position.count * 3);
   for (let i = 0; i < position.count; i++) {
     let x = position.getX(i);
     const y = position.getY(i);
     let z = position.getZ(i);
+    const scalp = smooth(-0.35, -0.05, y) * smooth(0.3, 0, x);
+    const beard = smooth(-0.3, -0.55, y) * smooth(-0.1, 0.25, x);
+    shade
+      .lerpColors(skin, stubble, Math.max(scalp * 0.6, beard * 0.8))
+      .toArray(colors, i * 3);
     if (y < 0) z *= 1 + y * 0.28;
     if (y < -0.1 && x < 0) x *= 1 + (y + 0.1) * 0.5;
     if (y < -0.35 && x > 0) x *= 1.08;
     position.setXYZ(i, x * 0.107, y * 0.13, z * 0.082);
   }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -160,7 +179,6 @@ function Golfer() {
   const tubes = useMemo(
     () => ({
       hips: new Tube(14, 24),
-      belt: new Tube(4, 24),
       shirt: new Tube(18, 28),
       yoke: new Tube(14),
       neck: new Tube(6),
@@ -172,7 +190,6 @@ function Golfer() {
   );
   const skins: [Tube, Part][] = [
     [tubes.hips, "trousers"],
-    [tubes.belt, "belt"],
     [tubes.shirt, "shirt"],
     [tubes.yoke, "shirt"],
     [tubes.neck, "skin"],
@@ -284,7 +301,7 @@ function Golfer() {
       tube: Tube,
       from: number,
       to: number,
-      extra: number,
+      loose: (t: number) => number,
       ripple: number
     ) => {
       const last = tube.rings - 1;
@@ -293,6 +310,7 @@ function Golfer() {
         const t = mix(from, to, k);
         spineAt(v.center, t);
         ringAxes(mix(hipTurn, chestTurn, smooth(0.1, 0.8, t)));
+        const extra = loose(t);
         const end = i === 0 || i === last ? 0.02 : dome(t, -0.2, 0);
         // Chest forward of the spine, seat behind it.
         v.center.addScaledVector(v.front, profile([-0.034, -0.01, 0.008, 0.02, 0.02, 0], t));
@@ -308,9 +326,9 @@ function Golfer() {
       }
       tube.finish();
     };
-    wrapTorso(tubes.hips, -0.195, 0.2, 0.002, 0);
-    wrapTorso(tubes.belt, 0.17, 0.225, 0.006, 0);
-    wrapTorso(tubes.shirt, 0.21, 1, 0.004, 0.005);
+    wrapTorso(tubes.hips, -0.195, 0.2, () => 0.002, 0);
+    // The T-shirt hangs loose over the waistband.
+    wrapTorso(tubes.shirt, 0.03, 1, (t) => mix(0.02, 0.004, smooth(0, 0.45, t)), 0.006);
 
     // Head: on the ball until well after it's gone, then up to watch it.
     const look = pose[AT.look];
@@ -356,7 +374,7 @@ function Golfer() {
         v.ankle,
         FORWARD,
         (t) =>
-          profile([0.116, 0.114, 0.102, 0.09, 0.086, 0.08, 0.082], t) *
+          profile([0.118, 0.118, 0.108, 0.099, 0.096, 0.094, 0.098], t) *
           dome(t, -0.1, 0.02),
         -0.098,
         1,
@@ -374,7 +392,7 @@ function Golfer() {
       if (v.reference.lengthSq() < 1e-6) v.reference.set(0.3, 0.2, 1);
       v.reference.normalize();
       wrapLimb(tubes.arms[i], shoulder, v.elbow, v.hand, v.reference, (t) =>
-        profile([0.06, 0.062, 0.056, 0.05, 0.055, 0.045, 0.033], t),
+        profile([0.06, 0.063, 0.058, 0.052, 0.058, 0.047, 0.034], t),
         0.14
       );
       wrapLimb(
@@ -384,7 +402,7 @@ function Golfer() {
         v.hand,
         v.reference,
         (t) =>
-          profile([0.094, 0.092, 0.084, 0.08], t / 0.36) * dome(t, -0.12, 0.02),
+          profile([0.095, 0.094, 0.09, 0.088], t / 0.36) * dome(t, -0.12, 0.02),
         -0.118,
         0.36,
         0.02
@@ -441,31 +459,35 @@ function Golfer() {
 
       <mesh
         ref={collar}
-        material={materials.white}
+        material={materials.shirt}
         rotation={[Math.PI / 2, 0, 0]}
         castShadow
       >
-        <cylinderGeometry args={[0.063, 0.072, 0.035, 20, 1, true]} />
+        <cylinderGeometry args={[0.068, 0.078, 0.026, 20, 1, true]} />
       </mesh>
 
       <group ref={head} rotation-order="YZX">
-        {part("skin", shapes.skull, [0, 0, 0])}
+        {part("head", shapes.skull, [0, 0, 0])}
         {part("skin", shapes.ball, [0.108, -0.012, 0], [0.02, 0.026, 0.014])}
         {part("skin", shapes.ball, [0.09, -0.066, 0], [0.018, 0.009, 0.026])}
         {part("dark", shapes.ball, [0.092, 0.018, 0.031], [0.011, 0.007, 0.013])}
         {part("dark", shapes.ball, [0.092, 0.018, -0.031], [0.011, 0.007, 0.013])}
         {part("skin", shapes.ball, [-0.004, -0.008, 0.082], [0.02, 0.031, 0.01], [0, 0.3, 0])}
         {part("skin", shapes.ball, [-0.004, -0.008, -0.082], [0.02, 0.031, 0.01], [0, -0.3, 0])}
-        {part("hair", shapes.ball, [-0.022, 0.016, 0], [0.094, 0.1, 0.0845])}
-        {part("white", shapes.cap, [-0.004, 0.034, 0], [0.117, 0.108, 0.093])}
-        {part("white", shapes.ball, [0.115, 0.04, 0], [0.085, 0.008, 0.074], [0, 0, -0.16])}
-        {part("trousers", shapes.ball, [-0.004, 0.142, 0], 0.008)}
+        {part("brow", shapes.ball, [0.093, 0.032, 0.031], [0.009, 0.004, 0.017])}
+        {part("brow", shapes.ball, [0.093, 0.032, -0.031], [0.009, 0.004, 0.017])}
+        {/* five-panel cap, strap at the back */}
+        {part("cap", shapes.cap, [0, 0.036, 0], [0.118, 0.116, 0.094])}
+        {part("cap", shapes.ball, [0.12, 0.042, 0], [0.078, 0.007, 0.072], [0, 0, -0.2])}
+        {part("cap", shapes.ball, [0, 0.152, 0], 0.007)}
+        {part("dark", shapes.ball, [-0.108, 0.044, 0], [0.014, 0.008, 0.04])}
       </group>
 
       {[0, 1].map((i) => (
         <group key={i} ref={(group) => (feet.current[i] = group)}>
           {part("white", shapes.shoe, [0.075, 0.052, 0])}
           {part("sole", shapes.sole, [0.075, 0.014, 0])}
+          {part("shirt", shapes.ball, [-0.055, 0.066, 0], [0.03, 0.026, 0.045])}
         </group>
       ))}
       {[0, 1].map((i) => (
