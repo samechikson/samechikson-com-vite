@@ -19,22 +19,21 @@ import { canvasTexture, grassTexture, smoothTexture } from "./textures";
 const GRID_OPACITY = 0.7;
 const gridStrength = { value: 0 };
 const gridTime = { value: 0 };
-const SLOPES = 52; // yards across the area the putting grid covers
 
 /**
  * The slope along each line of the putting grid, one texel per square: red is
  * the slope of its bottom edge toward +x, green of its left edge up the hole.
  * Blue and alpha say whether each of those edges is on the green at all.
  */
-function slopeTexture(minX: number, minD: number) {
+function slopeTexture(minX: number, minD: number, size: number) {
   const onGreen = (x: number, d: number) =>
     ["green", "fringe"].includes(surfaceAt(x, -d)) ? 1 : 0;
-  const data = new Float32Array(SLOPES * SLOPES * 4);
-  for (let r = 0; r < SLOPES; r++) {
-    for (let c = 0; c < SLOPES; c++) {
+  const data = new Float32Array(size * size * 4);
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
       const x = minX + c;
       const d = minD + r;
-      const i = (r * SLOPES + c) * 4;
+      const i = (r * size + c) * 4;
       data[i] = slopeAt(x + 0.5, -d).x;
       data[i + 1] = -slopeAt(x, -d - 0.5).z;
       data[i + 2] = onGreen(x + 0.5, d);
@@ -43,8 +42,8 @@ function slopeTexture(minX: number, minD: number) {
   }
   const texture = new THREE.DataTexture(
     data,
-    SLOPES,
-    SLOPES,
+    size,
+    size,
     THREE.RGBAFormat,
     THREE.FloatType
   );
@@ -53,10 +52,11 @@ function slopeTexture(minX: number, minD: number) {
 }
 
 function buildLand() {
-  const { bounds, green } = HOLE;
+  const { bounds } = HOLE;
   const { course, green: patch } = paintings();
-  const slopesX = Math.floor(green.x) - SLOPES / 2;
-  const slopesD = Math.floor(green.d) - SLOPES / 2;
+  const slopesX = Math.floor(patch.minX);
+  const slopesD = Math.floor(patch.minD);
+  const slopesSize = Math.ceil(patch.size) + 1;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -88,7 +88,7 @@ function buildLand() {
 
   const greenTexture = smoothTexture(patch.map);
   const grass = grassTexture();
-  const slopes = slopeTexture(slopesX, slopesD);
+  const slopes = slopeTexture(slopesX, slopesD, slopesSize);
   const material = new THREE.MeshLambertMaterial({
     map: smoothTexture(course),
   });
@@ -159,14 +159,14 @@ function buildLand() {
         // low, and beads roll downhill, faster and bigger where it is steeper.
         // Drawn after the lighting, so shade doesn't dull it.
         vec2 pixel = max(fwidth(land), vec2(0.004));
-        if (uGrid > 0.003 && distance(land, vec2(${green.x.toFixed(1)}, ${green.d.toFixed(1)})) < 25.0) {
+        if (uGrid > 0.003 && all(greaterThan(patchUv, vec2(0.02))) && all(lessThan(patchUv, vec2(0.98)))) {
           vec2 square = floor(land + 0.5);
           vec2 cell = abs(land - square);
           vec2 origin = vec2(${slopesX.toFixed(1)}, ${slopesD.toFixed(1)});
           vec2 across = vec2(floor(land.x), square.y);
           vec2 up = vec2(square.x, floor(land.y));
-          vec4 edgeX = texture2D(uSlopes, (across - origin + 0.5) / ${SLOPES.toFixed(1)});
-          vec4 edgeD = texture2D(uSlopes, (up - origin + 0.5) / ${SLOPES.toFixed(1)});
+          vec4 edgeX = texture2D(uSlopes, (across - origin + 0.5) / ${slopesSize.toFixed(1)});
+          vec4 edgeD = texture2D(uSlopes, (up - origin + 0.5) / ${slopesSize.toFixed(1)});
           vec2 thick = max(vec2(0.015), pixel * 0.7);
           vec2 lines = 1.0 - smoothstep(thick, thick + pixel, cell);
           vec2 edges = 1.0 - smoothstep(thick * 2.0, thick * 2.0 + pixel, cell);
@@ -210,12 +210,27 @@ const waterTexture = canvasTexture(256, 256, (context) => {
 waterTexture.wrapS = waterTexture.wrapT = THREE.RepeatWrapping;
 waterTexture.repeat.set(12, 12);
 
+/** Flat ground out to the horizon, with a gap where the hole goes. */
+function farGround() {
+  const { minX, maxX, minD, maxD } = HOLE.bounds;
+  const ground = new THREE.Shape().absarc(-10, 196, 1100, 0, Math.PI * 2);
+  const gap = new THREE.Path([
+    new THREE.Vector2(minX + 1, minD + 1),
+    new THREE.Vector2(minX + 1, maxD - 1),
+    new THREE.Vector2(maxX - 1, maxD - 1),
+    new THREE.Vector2(maxX - 1, minD + 1),
+  ]);
+  ground.holes.push(gap);
+  return new THREE.ShapeGeometry(ground, 40);
+}
+
 function Terrain() {
   const land = useMemo(buildLand, []);
   const water = useMemo(
     () => new THREE.MeshBasicMaterial({ map: waterTexture }),
     []
   );
+  const around = useMemo(farGround, []);
   const beyond = useMemo(
     () => new THREE.MeshLambertMaterial({ color: "#3d6a2c" }),
     []
@@ -223,11 +238,12 @@ function Terrain() {
 
   useEffect(
     () => () => {
+      around.dispose();
       land.geometry.dispose();
       land.material.dispose();
       land.textures.forEach((texture) => texture.dispose());
     },
-    [land]
+    [around, land]
   );
 
   useFrame(({ clock }) => {
@@ -252,12 +268,11 @@ function Terrain() {
         </mesh>
       ))}
       <mesh
+        geometry={around}
         material={beyond}
-        position={[-10, -0.4, -196]}
+        position={[0, -0.4, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
-      >
-        <circleGeometry args={[1100, 40]} />
-      </mesh>
+      />
     </>
   );
 }

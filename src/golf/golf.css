@@ -198,6 +198,7 @@ a {
   margin-right: 16px;
   padding: 0 10px;
   font-size: 15px;
+  white-space: nowrap;
 }
 
 .tag {
@@ -542,6 +543,16 @@ a {
     width: 230px;
   }
 
+  .card {
+    padding: 24px 14px;
+  }
+
+  .scorecard th,
+  .scorecard td {
+    min-width: 34px;
+    padding: 5px 6px;
+  }
+
   .bar.right {
     display: none;
   }
@@ -555,6 +566,19 @@ a {
 @media (max-height: 700px) {
   .shot {
     --dial: 112px;
+  }
+}
+
+/* Short, wide windows: the sound button sits beside the map instead. */
+@media (max-height: 700px) and (min-width: 761px) {
+  .side {
+    position: relative;
+  }
+
+  .mute {
+    position: absolute;
+    top: 38px;
+    right: 92px;
   }
 }
 

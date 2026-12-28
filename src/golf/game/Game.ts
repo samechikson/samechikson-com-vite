@@ -32,7 +32,9 @@ const MAX_POWER = 110;
 const CLEAN_CONTACT = 1.6; // percent either side of the line
 const PUTT_SCALES = [5, 10, 20, 40, 70, 120]; // feet
 const PUTT_PAST = 0.35; // yards, so a putt hit to the pin mark gets there
-const BEST_KEY = "golf-best-round";
+// A best score only counts against rounds of the same length.
+const BEST_KEY =
+  LAYOUTS.length === 3 ? "golf-best-round" : `golf-best-round-${LAYOUTS.length}`;
 
 const BEND = 0.4; // tilt of the spin for a full fade or draw, in radians
 const MORE_SPIN_CARRY = 0.04; // carry lost, as it climbs instead of going on

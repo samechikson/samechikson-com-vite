@@ -94,7 +94,7 @@ const MAP_HEIGHT = 415; // pixels at most, shown at half that size
 function CourseMap() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { map, bounds } = HOLE;
-  const scale = Math.min(1, MAP_HEIGHT / (map.maxD - map.minD));
+  const scale = Math.min(1.5, MAP_HEIGHT / (map.maxD - map.minD));
   const width = Math.round((map.maxX - map.minX) * scale);
   const height = Math.round((map.maxD - map.minD) * scale);
   useAnimationFrame(() => {
@@ -425,7 +425,7 @@ function Hud() {
           ◀ samechikson.com
         </a>
         <h1>
-          Three Hole
+          Six Hole
           <br />
           Golf
         </h1>
