@@ -11,11 +11,48 @@ import {
   ROWS,
   WATER_LEVEL,
   heights,
+  slopeAt,
+  surfaceAt,
 } from "../game/course";
 import { GREEN_PATCH, courseMap, greenMap } from "./paint";
 import { canvasTexture, grassTexture, smoothTexture } from "./textures";
 
 const gridStrength = { value: 0 };
+const gridTime = { value: 0 };
+const SLOPES = 52; // yards across the area the putting grid covers
+const SLOPES_X = Math.floor(GREEN.x) - SLOPES / 2;
+const SLOPES_D = Math.floor(GREEN.d) - SLOPES / 2;
+
+/**
+ * The slope along each line of the putting grid, one texel per square: red is
+ * the slope of its bottom edge toward +x, green of its left edge up the hole.
+ * Blue and alpha say whether each of those edges is on the green at all.
+ */
+function slopeTexture() {
+  const onGreen = (x: number, d: number) =>
+    ["green", "fringe"].includes(surfaceAt(x, -d)) ? 1 : 0;
+  const data = new Float32Array(SLOPES * SLOPES * 4);
+  for (let r = 0; r < SLOPES; r++) {
+    for (let c = 0; c < SLOPES; c++) {
+      const x = SLOPES_X + c;
+      const d = SLOPES_D + r;
+      const i = (r * SLOPES + c) * 4;
+      data[i] = slopeAt(x + 0.5, -d).x;
+      data[i + 1] = -slopeAt(x, -d - 0.5).z;
+      data[i + 2] = onGreen(x + 0.5, d);
+      data[i + 3] = onGreen(x, d + 0.5);
+    }
+  }
+  const texture = new THREE.DataTexture(
+    data,
+    SLOPES,
+    SLOPES,
+    THREE.RGBAFormat,
+    THREE.FloatType
+  );
+  texture.needsUpdate = true;
+  return texture;
+}
 
 function buildLand() {
   const positions: number[] = [];
@@ -49,6 +86,7 @@ function buildLand() {
 
   const greenTexture = smoothTexture(greenMap);
   const grass = grassTexture();
+  const slopes = slopeTexture();
   const material = new THREE.MeshLambertMaterial({
     map: smoothTexture(courseMap),
   });
@@ -56,6 +94,8 @@ function buildLand() {
     shader.uniforms.uGreen = { value: greenTexture };
     shader.uniforms.uGrass = { value: grass };
     shader.uniforms.uGrid = gridStrength;
+    shader.uniforms.uTime = gridTime;
+    shader.uniforms.uSlopes = { value: slopes };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vLand;")
       .replace("#include <uv_vertex>", "#include <uv_vertex>\nvLand = position;");
@@ -66,7 +106,26 @@ function buildLand() {
         varying vec3 vLand;
         uniform sampler2D uGreen;
         uniform sampler2D uGrass;
-        uniform float uGrid;`
+        uniform float uGrid;
+        uniform float uTime;
+        uniform sampler2D uSlopes;
+
+        // How much of this spot is covered by the bead rolling along one edge
+        // of the grid, with a tail behind it. p is measured along and across
+        // that edge.
+        float bead(vec2 p, float slope, float pixel) {
+          float steep = abs(slope);
+          float at = fract(-slope * 50.0 * uTime);
+          float ends = smoothstep(0.0, 0.12, at) * smoothstep(1.0, 0.88, at);
+          float size = max(mix(0.065, 0.11, smoothstep(0.004, 0.03, steep)), pixel * 2.0)
+            * ends * smoothstep(0.002, 0.004, steep);
+          float body = 1.0 - smoothstep(size - pixel, size + pixel * 0.5, length(p - vec2(at, 0.0)));
+          float behind = (p.x - at) * sign(slope) / 0.42;
+          float width = size * (1.0 - behind);
+          float tail = step(0.0, behind) * step(behind, 1.0) * (1.0 - behind)
+            * (1.0 - smoothstep(width - pixel, width + pixel * 0.5, abs(p.y)));
+          return max(body, tail * ends);
+        }`
       )
       .replace(
         "#include <map_fragment>",
@@ -87,15 +146,47 @@ function buildLand() {
         float broad = texture2D(uGrass, land * 0.043).r - 0.48;
         float blades = fine * mix(0.75, 1.7, isLong) * (1.0 - smoothstep(12.0, 60.0, away))
           + mid * mix(0.5, 1.2, isLong) + broad * 0.6;
-        diffuseColor.rgb *= 1.0 + blades * mix(1.0, 0.25, isSand);
-        // Putting grid: red is high, blue is low.
-        float onGreen = 1.0 - smoothstep(20.0, 24.0, distance(land, vec2(${GREEN.x.toFixed(1)}, ${GREEN.d.toFixed(1)})));
-        vec2 cell = abs(fract(land) - 0.5);
-        vec2 width = max(fwidth(land), vec2(0.012));
-        vec2 lines = smoothstep(vec2(0.5) - width * 1.5, vec2(0.5) - width * 0.5, cell);
-        float line = max(lines.x, lines.y) * (1.0 - smoothstep(10.0, 30.0, away));
-        vec3 tint = mix(vec3(0.1, 0.3, 1.0), vec3(1.0, 0.15, 0.1), smoothstep(2.05, 2.8, vLand.y));
-        diffuseColor.rgb = mix(diffuseColor.rgb, tint, line * onGreen * uGrid * 0.6);`
+        diffuseColor.rgb *= 1.0 + blades * mix(1.0, 0.25, isSand);`
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        /* glsl */ `
+        // Putting grid: red is high, white is level with the middle, blue is
+        // low, and beads roll downhill, faster and bigger where it is steeper.
+        // Drawn after the lighting, so shade doesn't dull it.
+        vec2 pixel = max(fwidth(land), vec2(0.004));
+        if (uGrid > 0.003 && distance(land, vec2(${GREEN.x.toFixed(1)}, ${GREEN.d.toFixed(1)})) < 25.0) {
+          vec2 square = floor(land + 0.5);
+          vec2 cell = abs(land - square);
+          vec2 origin = vec2(${SLOPES_X.toFixed(1)}, ${SLOPES_D.toFixed(1)});
+          vec2 across = vec2(floor(land.x), square.y);
+          vec2 up = vec2(square.x, floor(land.y));
+          vec4 edgeX = texture2D(uSlopes, (across - origin + 0.5) / ${SLOPES.toFixed(1)});
+          vec4 edgeD = texture2D(uSlopes, (up - origin + 0.5) / ${SLOPES.toFixed(1)});
+          vec2 thick = max(vec2(0.022), pixel * 0.8);
+          vec2 lines = 1.0 - smoothstep(thick, thick + pixel, cell);
+          vec2 edges = 1.0 - smoothstep(thick * 2.0, thick * 2.0 + pixel, cell);
+          // Lines too far away to resolve fade out, and none leave the green.
+          vec2 far = (1.0 - smoothstep(vec2(0.15), vec2(0.5), pixel)) * vec2(edgeD.a, edgeX.b);
+          float line = max(lines.x * far.x, lines.y * far.y);
+          float edge = max(edges.x * far.x, edges.y * far.y);
+          float blur = min(max(pixel.x, pixel.y), 0.12);
+          float beads = max(
+            bead(land - across, edgeX.r, blur) * far.y,
+            bead((land - up).yx, edgeD.g, blur) * far.x
+          );
+
+          float high = clamp((vLand.y - 2.1) / 0.6, 0.0, 1.0);
+          vec3 tint = mix(
+            vec3(0.95),
+            high < 0.5 ? vec3(0.0, 0.06, 0.9) : vec3(0.95, 0.02, 0.01),
+            smoothstep(0.03, 0.32, abs(high - 0.5))
+          );
+          outgoingLight = mix(outgoingLight, vec3(0.0, 0.02, 0.0), edge * uGrid * 0.45);
+          outgoingLight = mix(outgoingLight, tint, line * uGrid * 0.95);
+          outgoingLight = mix(outgoingLight, vec3(1.0, 0.95, 0.25), beads * uGrid);
+        }
+        #include <opaque_fragment>`
       );
   };
   return { geometry, material };
@@ -129,6 +220,7 @@ function Terrain() {
     const reading =
       game.putting && (game.phase === "aim" || game.phase === "power");
     gridStrength.value += ((reading ? 1 : 0) - gridStrength.value) * 0.15;
+    gridTime.value = clock.elapsedTime;
     waterTexture.offset.set(clock.elapsedTime * 0.01, clock.elapsedTime * 0.02);
   });
 
