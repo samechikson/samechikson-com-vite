@@ -9,12 +9,17 @@ import { Tube, dome, elbow, profile, wrapLimb } from "./body";
 // Local space: the golfer stands at the origin facing +x with the ball at
 // STANCE. The target is toward -z.
 const STANCE = 0.92;
-const PIVOT = new THREE.Vector3(0.2, 1.42, 0); // the swing turns around this
-const ARMS = 0.7;
-const TILT = Math.atan2(STANCE - PIVOT.x, PIVOT.y);
-const REACH = Math.hypot(STANCE - PIVOT.x, PIVOT.y);
-const UPPER_ARM = 0.38;
-const FOREARM = 0.39;
+const PIVOT = new THREE.Vector3(0.23, 1.42, 0); // the arms swing around this
+const HANDS = new THREE.Vector3(0.33, 0.78, 0); // hanging just under the chin
+const ARMS = HANDS.distanceTo(PIVOT);
+const CLUB = Math.hypot(STANCE - HANDS.x, HANDS.y);
+// The arms hang almost straight down at address while the club reaches out to
+// the ball. Both settle onto one plane as the swing gets going.
+const ARM_TILT = Math.atan2(HANDS.x - PIVOT.x, PIVOT.y - HANDS.y);
+const CLUB_TILT = Math.atan2(STANCE - HANDS.x, HANDS.y);
+const SWING_TILT = 0.56;
+const UPPER_ARM = 0.36;
+const FOREARM = 0.36;
 
 const smooth = (from: number, to: number, value: number) =>
   THREE.MathUtils.smoothstep(value, from, to);
@@ -119,16 +124,17 @@ function ironGeometry() {
   });
 }
 
-/** A point in the swing plane, `length` from `origin` at `angle`. */
+/** A point `length` from `origin` at `angle`, in a plane leaning by `tilt`. */
 function onPlane(
   out: THREE.Vector3,
   origin: THREE.Vector3,
   length: number,
-  angle: number
+  angle: number,
+  tilt: number
 ) {
   return out.set(
-    origin.x + Math.sin(TILT) * Math.cos(angle) * length,
-    origin.y - Math.cos(TILT) * Math.cos(angle) * length,
+    origin.x + Math.sin(tilt) * Math.cos(angle) * length,
+    origin.y - Math.cos(tilt) * Math.cos(angle) * length,
     origin.z - Math.sin(angle) * length
   );
 }
@@ -169,6 +175,7 @@ function Golfer() {
       hips: new Tube(14, 24),
       belt: new Tube(4, 24),
       shirt: new Tube(18, 28),
+      yoke: new Tube(14),
       neck: new Tube(6),
       legs: [new Tube(20), new Tube(20)],
       arms: [new Tube(18, 14), new Tube(18, 14)],
@@ -180,6 +187,7 @@ function Golfer() {
     [tubes.hips, "trousers"],
     [tubes.belt, "belt"],
     [tubes.shirt, "shirt"],
+    [tubes.yoke, "shirt"],
     [tubes.neck, "skin"],
     [tubes.legs[0], "trousers"],
     [tubes.legs[1], "trousers"],
@@ -207,7 +215,7 @@ function Golfer() {
       hip: vector(),
       knee: vector(),
       ankle: vector(),
-      shoulder: vector(),
+      shoulders: [vector(), vector()],
       sleeve: vector(),
       hand: vector(),
       elbow: vector(),
@@ -242,13 +250,15 @@ function Golfer() {
     const hinge = putting
       ? 0
       : Math.sign(s) * Math.max(0, Math.abs(s) - 0.1) * 2.05;
-    onPlane(v.grip, PIVOT, ARMS, arms);
-    onPlane(v.clubhead, v.grip, REACH - ARMS, arms + hinge);
+    const settled = putting ? 0 : smooth(0, 0.7, Math.abs(s));
+    const clubTilt = mix(CLUB_TILT, SWING_TILT, settled);
+    onPlane(v.grip, PIVOT, ARMS, arms, mix(ARM_TILT, SWING_TILT, settled));
+    onPlane(v.clubhead, v.grip, CLUB, arms + hinge, clubTilt);
     v.shaft.subVectors(v.clubhead, v.grip).normalize();
     const turned = arms + hinge;
     v.face.set(
-      -Math.sin(TILT) * Math.sin(turned),
-      Math.cos(TILT) * Math.sin(turned),
+      -Math.sin(clubTilt) * Math.sin(turned),
+      Math.cos(clubTilt) * Math.sin(turned),
       -Math.cos(turned)
     );
     club.current.position.copy(v.grip);
@@ -259,13 +269,13 @@ function Golfer() {
     club.current.quaternion.setFromRotationMatrix(v.basis);
 
     // Hips slide and open toward the target, and the spine comes up.
-    const lean = mix(0.6, 0.16, through);
+    const lean = mix(0.58, 0.12, through);
     const hipTurn = back * -0.6 + through * 1.35;
     const chestTurn = putting ? s * 0.35 : back * -1.5 + through * 1.65;
-    v.pelvis.set(mix(-0.1, 0.02, through), 0.98 + through * 0.03, back * 0.03 - through * 0.12);
+    v.pelvis.set(mix(-0.08, 0.02, through), 0.97 + through * 0.03, back * 0.03 - through * 0.12);
     const spineAt = (out: THREE.Vector3, t: number) => {
-      // Bends more toward the top, like a back does.
-      const angle = lean * (0.75 + t * 0.4);
+      // Hinged at the hips with a flat back, rounding only a touch at the top.
+      const angle = lean * (0.94 + t * 0.08);
       return out.set(
         v.pelvis.x + Math.sin(angle) * t * 0.62,
         v.pelvis.y + Math.cos(angle) * t * 0.62,
@@ -294,14 +304,14 @@ function Golfer() {
         ringAxes(mix(hipTurn, chestTurn, smooth(0.1, 0.8, t)));
         const end = i === 0 || i === last ? 0.02 : dome(t, -0.2, 0);
         // Chest forward of the spine, seat behind it.
-        v.center.addScaledVector(v.front, profile([-0.03, -0.012, 0.004, 0.018, 0.012, 0], t));
+        v.center.addScaledVector(v.front, profile([-0.034, -0.01, 0.008, 0.02, 0.02, 0], t));
         tube.ring(
           i,
           v.center,
           v.side,
           v.front,
-          (profile([0.165, 0.18, 0.162, 0.185, 0.21, 0.205, 0.075], t) + extra) * end,
-          (profile([0.12, 0.138, 0.12, 0.128, 0.135, 0.11, 0.068], t) + extra) * end,
+          (profile([0.165, 0.176, 0.15, 0.185, 0.222, 0.222, 0.08], t) + extra) * end,
+          (profile([0.12, 0.134, 0.11, 0.13, 0.15, 0.122, 0.074], t) + extra) * end,
           ripple
         );
       }
@@ -322,20 +332,21 @@ function Golfer() {
     collar.current.quaternion.setFromUnitVectors(UP, v.spine);
     v.hip.lerpVectors(v.neck, v.headAt, 0.5);
     v.center.copy(v.neck).addScaledVector(v.spine, -0.05);
-    wrapLimb(tubes.neck, v.center, v.hip, v.headAt, FORWARD, () => 0.054);
+    wrapLimb(tubes.neck, v.center, v.hip, v.headAt, FORWARD, () => 0.062);
 
     for (const i of [0, 1]) {
       const way = i === 0 ? -1 : 1; // 0 is the lead side, toward the target
       const trailing = i === 1 ? through : 0;
+      const shoulder = v.shoulders[i];
 
       // Legs. At the finish the trailing foot rolls up onto its toe.
       ringAxes(hipTurn);
       v.hip.copy(v.pelvis).addScaledVector(v.side, way * 0.085);
-      v.ankle.set(mix(0, 0.03, trailing), mix(0.1, 0.25, trailing), way * 0.25 - trailing * 0.03);
+      v.ankle.set(mix(0, 0.03, trailing), mix(0.1, 0.25, trailing), way * 0.28 - trailing * 0.03);
       v.knee.set(
-        mix(0.12, 0.17, trailing) - (i === 0 ? through * 0.09 : 0),
+        mix(0.13, 0.17, trailing) - (i === 0 ? through * 0.09 : 0),
         0.53,
-        way * 0.215 - trailing * 0.2 + (i === 0 ? back * 0.07 : 0)
+        way * 0.235 - trailing * 0.2 + (i === 0 ? back * 0.07 : 0)
       );
       wrapLimb(
         tubes.legs[i],
@@ -344,7 +355,7 @@ function Golfer() {
         v.ankle,
         FORWARD,
         (t) =>
-          profile([0.118, 0.112, 0.098, 0.086, 0.082, 0.078, 0.08], t) *
+          profile([0.116, 0.114, 0.102, 0.09, 0.086, 0.08, 0.082], t) *
           dome(t, -0.1, 0.02),
         -0.098,
         1,
@@ -355,27 +366,27 @@ function Golfer() {
       foot.rotation.set(0, (i === 0 ? 0.3 : -0.08) + trailing * 0.7, -trailing * 0.95);
 
       // Arms, from the turned shoulders to the grip.
-      spineAt(v.shoulder, 0.88);
+      spineAt(shoulder, 0.86);
       ringAxes(chestTurn);
-      v.shoulder.addScaledVector(v.side, way * 0.187);
+      shoulder.addScaledVector(v.side, way * 0.186);
       v.hand.copy(v.grip).addScaledVector(v.shaft, way * 0.045);
       v.pole.set(-0.35, -1, way * 0.35);
-      elbow(v.elbow, v.shoulder, v.hand, UPPER_ARM, FOREARM, v.pole);
-      v.reference.subVectors(v.elbow, v.shoulder).cross(v.sleeve.subVectors(v.hand, v.elbow));
+      elbow(v.elbow, shoulder, v.hand, UPPER_ARM, FOREARM, v.pole);
+      v.reference.subVectors(v.elbow, shoulder).cross(v.sleeve.subVectors(v.hand, v.elbow));
       if (v.reference.lengthSq() < 1e-6) v.reference.set(0.3, 0.2, 1);
       v.reference.normalize();
-      wrapLimb(tubes.arms[i], v.shoulder, v.elbow, v.hand, v.reference, (t) =>
-        profile([0.055, 0.056, 0.05, 0.047, 0.05, 0.042, 0.032], t),
+      wrapLimb(tubes.arms[i], shoulder, v.elbow, v.hand, v.reference, (t) =>
+        profile([0.06, 0.062, 0.056, 0.05, 0.055, 0.045, 0.033], t),
         0.14
       );
       wrapLimb(
         tubes.sleeves[i],
-        v.shoulder,
+        shoulder,
         v.elbow,
         v.hand,
         v.reference,
         (t) =>
-          profile([0.085, 0.081, 0.075, 0.073], t / 0.36) * dome(t, -0.12, 0.02),
+          profile([0.094, 0.092, 0.084, 0.08], t / 0.36) * dome(t, -0.12, 0.02),
         -0.118,
         0.36,
         0.02
@@ -384,6 +395,12 @@ function Golfer() {
       hand.position.copy(v.hand);
       hand.quaternion.copy(club.current.quaternion);
     }
+
+    // Muscle across the top of the back, joining the shoulders to the neck.
+    spineAt(v.center, 0.9);
+    wrapLimb(tubes.yoke, v.shoulders[0], v.center, v.shoulders[1], v.spine, (t) =>
+      profile([0.066, 0.096, 0.106, 0.096, 0.066], t)
+    );
 
     const name = CLUBS[game.club].name;
     putter.current.visible = putting;
@@ -410,7 +427,7 @@ function Golfer() {
     />
   );
 
-  const length = REACH - ARMS;
+  const length = CLUB;
   return (
     <group ref={root}>
       {skins.map(([tube, material], i) => (
@@ -472,7 +489,7 @@ function Golfer() {
         <mesh material={materials.steel} position={[0, -length / 2 - 0.05, 0]} castShadow>
           <cylinderGeometry args={[0.0075, 0.0055, length - 0.1, 8]} />
         </mesh>
-        <group position={[0, -length, 0]} rotation={[0, 0, -TILT]}>
+        <group position={[0, -length, 0]} rotation={[0, 0, -CLUB_TILT]}>
           <mesh
             ref={iron}
             geometry={shapes.iron}
