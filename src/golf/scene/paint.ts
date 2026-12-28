@@ -12,19 +12,23 @@ import {
   trees,
 } from "../game/course";
 import type { Surface } from "../game/course";
+import { makeNoise } from "./textures";
 
 type RGB = [number, number, number];
 
 const COLORS: Record<Surface, RGB> = {
-  tee: [104, 176, 72],
-  fairway: [86, 158, 60],
-  rough: [52, 112, 44],
-  fringe: [74, 146, 58],
-  green: [112, 192, 88],
-  sand: [226, 208, 152],
+  tee: [98, 150, 58],
+  fairway: [92, 146, 54],
+  rough: [66, 112, 42],
+  fringe: [84, 138, 52],
+  green: [112, 168, 72],
+  sand: [226, 212, 172],
   water: [44, 84, 92],
-  out: [44, 96, 40],
+  out: [60, 102, 40],
 };
+
+const patches = makeNoise(4, 64);
+const BLOCK = 4; // pixels
 
 function paint(
   minX: number,
@@ -38,20 +42,47 @@ function paint(
   canvas.height = Math.round(depth * perYard);
   const context = canvas.getContext("2d")!;
   const image = context.createImageData(canvas.width, canvas.height);
-  const random = seededRandom(7);
+
+  // Working out the surface is slow, so do it on a coarse grid first and only
+  // look closer in blocks that an edge runs through.
+  const lookup = (px: number, py: number): Surface => {
+    const x = minX + (px + 0.5) / perYard;
+    const d = minD + depth - (py + 0.5) / perYard;
+    const surface = surfaceAt(x, -d);
+    return surface === "out" && isMown(x, d) ? "fairway" : surface;
+  };
+  const columns = Math.ceil(canvas.width / BLOCK) + 1;
+  const coarse: Surface[] = [];
+  for (let row = 0; row <= Math.ceil(canvas.height / BLOCK); row++) {
+    for (let column = 0; column < columns; column++) {
+      coarse.push(lookup(column * BLOCK, row * BLOCK));
+    }
+  }
+
 
   for (let py = 0; py < canvas.height; py++) {
     // The top row of the canvas is the far end of the hole.
     const d = minD + depth - (py + 0.5) / perYard;
     for (let px = 0; px < canvas.width; px++) {
       const x = minX + (px + 0.5) / perYard;
-      let surface = surfaceAt(x, -d);
-      if (surface === "out" && isMown(x, d)) surface = "fairway";
+      const cell =
+        Math.floor(py / BLOCK) * columns + Math.floor(px / BLOCK);
+      let surface = coarse[cell];
+      if (
+        surface !== coarse[cell + 1] ||
+        surface !== coarse[cell + columns] ||
+        surface !== coarse[cell + columns + 1]
+      ) {
+        surface = lookup(px, py);
+      }
       const color = COLORS[surface];
-      let shade = 1 + (random() - 0.5) * (surface === "rough" ? 0.16 : 0.07);
+      // Uneven growth: broad patches, plus a finer mottle in the rough.
+      const long = surface === "rough" || surface === "out";
+      let shade = 0.88 + patches(x / 17 + 32, d / 17 + 8, 2) * 0.24;
+      if (long) shade *= 0.8 + patches(x / 2.4 + 60, d / 2.4 + 20, 2) * 0.4;
       // Mowing patterns: bands on the fairway, checks on the green.
       if (surface === "fairway" || surface === "tee") {
-        shade *= Math.floor((d + x * 0.35) / 9) % 2 ? 1.05 : 0.95;
+        shade *= Math.floor((d + x * 0.35) / 9) % 2 ? 1.045 : 0.955;
       } else if (surface === "green") {
         const check = Math.floor((x + d) / 3) + Math.floor((x - d) / 3);
         shade *= check % 2 ? 1.03 : 0.97;
@@ -64,6 +95,12 @@ function paint(
     }
   }
   context.putImageData(image, 0, 0);
+  // Soften the stair steps where one surface meets another.
+  context.globalAlpha = 0.5;
+  for (const [ox, oy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+    context.drawImage(canvas, ox, oy);
+  }
+  context.globalAlpha = 1;
   return { canvas, context };
 }
 
@@ -79,10 +116,10 @@ export const greenMap = paint(
   GREEN_PATCH.minD,
   GREEN_PATCH.size,
   GREEN_PATCH.size,
-  8
+  16
 ).canvas;
 
-const MAP_SCALE = 2;
+const MAP_SCALE = 4;
 const course = paint(
   BOUNDS.minX,
   BOUNDS.minD,
@@ -90,27 +127,42 @@ const course = paint(
   BOUNDS.maxD - BOUNDS.minD,
   MAP_SCALE
 );
+const SHADE = "14, 30, 16";
+
+/** A soft round spot of color on the course map. */
+function blob(
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+  strength: number
+) {
+  const { context } = course;
+  const fade = context.createRadialGradient(x, y, radius * 0.2, x, y, radius);
+  fade.addColorStop(0, `rgba(${color}, ${strength})`);
+  fade.addColorStop(1, `rgba(${color}, 0)`);
+  context.fillStyle = fade;
+  context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+}
+
 {
   const { context } = course;
   const at = (x: number, d: number): [number, number] => [
     (x - BOUNDS.minX) * MAP_SCALE,
     (BOUNDS.maxD - d) * MAP_SCALE,
   ];
+  const random = seededRandom(17);
   for (const { x, d, rx, rd, rot } of DRY_PATCHES) {
-    for (const size of [1, 0.75, 0.5]) {
-      context.fillStyle = "rgba(168, 150, 92, 0.2)";
-      context.beginPath();
-      const [px, py] = at(x, d);
-      context.ellipse(
-        px,
-        py,
-        rx * size * MAP_SCALE,
-        rd * size * MAP_SCALE,
-        rot,
-        0,
-        Math.PI * 2
+    for (let i = 0; i < 46; i++) {
+      const angle = random() * Math.PI * 2;
+      const reach = Math.sqrt(random()) * 0.85;
+      const u = Math.cos(angle) * reach * rx;
+      const v = Math.sin(angle) * reach * rd;
+      const [px, py] = at(
+        x + u * Math.cos(rot) - v * Math.sin(rot),
+        d + u * Math.sin(rot) + v * Math.cos(rot)
       );
-      context.fill();
+      blob(px, py, (1.5 + random() * 3) * MAP_SCALE, "160, 140, 86", 0.2);
     }
   }
   context.strokeStyle = "#cfc6ad";
@@ -122,21 +174,26 @@ const course = paint(
     context.stroke();
   }
 }
-// Baked tree shadows, falling away from the sun.
-course.context.fillStyle = "rgba(10, 34, 20, 0.45)";
-for (const tree of trees) {
-  const px = (tree.x - BOUNDS.minX) * MAP_SCALE;
-  const py = (BOUNDS.maxD + tree.z) * MAP_SCALE;
-  course.context.beginPath();
-  course.context.ellipse(
-    px + tree.radius,
-    py - tree.radius * 0.5,
-    tree.radius * 1.2,
-    tree.radius * 0.9,
-    -0.45,
-    0,
-    Math.PI * 2
-  );
-  course.context.fill();
+// Baked tree shadows, falling away from the sun: a soft pool with a dappled
+// edge, built from overlapping blobs.
+{
+  const random = seededRandom(13);
+  for (const tree of trees) {
+    const radius = tree.radius * MAP_SCALE;
+    const px = (tree.x - BOUNDS.minX) * MAP_SCALE + radius * 0.7;
+    const py = (BOUNDS.maxD + tree.z) * MAP_SCALE - radius * 0.35;
+    blob(px, py, radius * 1.15, SHADE, 0.5);
+    for (let i = 0; i < 12; i++) {
+      const angle = random() * Math.PI * 2;
+      const reach = radius * (0.5 + random() * 0.65);
+      blob(
+        px + Math.cos(angle) * reach,
+        py + Math.sin(angle) * reach,
+        radius * (0.16 + random() * 0.2),
+        SHADE,
+        0.32
+      );
+    }
+  }
 }
 export const courseMap = course.canvas;

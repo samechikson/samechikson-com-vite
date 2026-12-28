@@ -2,37 +2,23 @@ import { useFrame } from "@react-three/fiber";
 import React, { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { game } from "../game/Game";
+import { CLUBS } from "../game/clubs";
 import { heightAt } from "../game/course";
-import { retro } from "./retro";
+import { Tube, dome, elbow, profile, wrapLimb } from "./body";
 
 // Local space: the golfer stands at the origin facing +x with the ball at
 // STANCE. The target is toward -z.
 const STANCE = 0.92;
-const CHEST = new THREE.Vector3(0.2, 1.42, 0);
-const ARMS = 0.78;
-const TILT = Math.atan2(STANCE - CHEST.x, CHEST.y);
-const REACH = Math.hypot(STANCE - CHEST.x, CHEST.y);
+const PIVOT = new THREE.Vector3(0.2, 1.42, 0); // the swing turns around this
+const ARMS = 0.7;
+const TILT = Math.atan2(STANCE - PIVOT.x, PIVOT.y);
+const REACH = Math.hypot(STANCE - PIVOT.x, PIVOT.y);
+const UPPER_ARM = 0.38;
+const FOREARM = 0.39;
 
-const flat = (color: string) =>
-  retro(new THREE.MeshLambertMaterial({ color, flatShading: true }));
-
-const unitBox = new THREE.BoxGeometry(1, 1, 1);
-const UP = new THREE.Vector3(0, 1, 0);
-const between = new THREE.Vector3();
-
-/** Stretches a box so it joins two points. */
-function join(
-  mesh: THREE.Mesh,
-  a: THREE.Vector3,
-  b: THREE.Vector3,
-  thickness: number
-) {
-  between.subVectors(b, a);
-  const length = between.length();
-  mesh.position.copy(a).addScaledVector(between, 0.5);
-  mesh.scale.set(thickness, length, thickness);
-  mesh.quaternion.setFromUnitVectors(UP, between.divideScalar(length || 1));
-}
+const smooth = (from: number, to: number, value: number) =>
+  THREE.MathUtils.smoothstep(value, from, to);
+const mix = THREE.MathUtils.lerp;
 
 /** How far back the club goes for a point on the meter, from 0 to 1. */
 function backswing(meter: number) {
@@ -69,165 +55,446 @@ function swingPosition() {
   return 0;
 }
 
+const FORWARD = new THREE.Vector3(1, 0, 0);
+const UP = new THREE.Vector3(0, 1, 0);
+
+const cloth = (color: string) =>
+  new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
+
+function makeMaterials() {
+  return {
+    skin: new THREE.MeshStandardMaterial({ color: "#c98f68", roughness: 0.6 }),
+    shirt: cloth("#dda52c"),
+    trousers: cloth("#33415c"),
+    belt: new THREE.MeshStandardMaterial({ color: "#1c1a19", roughness: 0.45 }),
+    white: cloth("#eeebe0"),
+    sole: cloth("#40413f"),
+    hair: cloth("#3b2a1e"),
+    dark: cloth("#1d1a18"),
+    steel: new THREE.MeshStandardMaterial({
+      color: "#d4d9dd",
+      roughness: 0.3,
+      metalness: 0.35,
+    }),
+    graphite: new THREE.MeshStandardMaterial({
+      color: "#23262b",
+      roughness: 0.3,
+    }),
+  };
+}
+
+/** A head in profile: long skull, narrower jaw, tucked nape. */
+function skullGeometry() {
+  const geometry = new THREE.SphereGeometry(1, 32, 24);
+  const position = geometry.attributes.position;
+  for (let i = 0; i < position.count; i++) {
+    let x = position.getX(i);
+    const y = position.getY(i);
+    let z = position.getZ(i);
+    if (y < 0) z *= 1 + y * 0.28;
+    if (y < -0.1 && x < 0) x *= 1 + (y + 0.1) * 0.5;
+    if (y < -0.35 && x > 0) x *= 1.08;
+    position.setXYZ(i, x * 0.107, y * 0.13, z * 0.082);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** The face of an iron seen from the front, with the shaft joining the heel. */
+function ironGeometry() {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.008, 0.045);
+  shape.lineTo(-0.01, 0.004);
+  shape.quadraticCurveTo(0.03, -0.006, 0.072, 0.004);
+  shape.quadraticCurveTo(0.092, 0.03, 0.082, 0.068);
+  shape.quadraticCurveTo(0.075, 0.074, 0.066, 0.068);
+  shape.lineTo(0.012, 0.034);
+  shape.lineTo(0.008, 0.045);
+  return new THREE.ExtrudeGeometry(shape, {
+    depth: 0.008,
+    bevelEnabled: true,
+    bevelSize: 0.003,
+    bevelThickness: 0.004,
+    bevelSegments: 2,
+  });
+}
+
+/** A point in the swing plane, `length` from `origin` at `angle`. */
+function onPlane(
+  out: THREE.Vector3,
+  origin: THREE.Vector3,
+  length: number,
+  angle: number
+) {
+  return out.set(
+    origin.x + Math.sin(TILT) * Math.cos(angle) * length,
+    origin.y - Math.cos(TILT) * Math.cos(angle) * length,
+    origin.z - Math.sin(angle) * length
+  );
+}
+
+type Part = keyof ReturnType<typeof makeMaterials>;
+
 function Golfer() {
   const root = useRef<THREE.Group>(null!);
-  const torso = useRef<THREE.Group>(null!);
-  const leftArm = useRef<THREE.Mesh>(null!);
-  const rightArm = useRef<THREE.Mesh>(null!);
-  const shaft = useRef<THREE.Mesh>(null!);
-  const head = useRef<THREE.Mesh>(null!);
-  const heel = useRef<THREE.Mesh>(null!);
+  const head = useRef<THREE.Group>(null!);
+  const collar = useRef<THREE.Mesh>(null!);
+  const club = useRef<THREE.Group>(null!);
+  const hands = useRef<(THREE.Mesh | null)[]>([]);
+  const feet = useRef<(THREE.Group | null)[]>([]);
+  const iron = useRef<THREE.Mesh>(null!);
+  const wood = useRef<THREE.Group>(null!);
+  const putter = useRef<THREE.Mesh>(null!);
 
-  const materials = useMemo(
+  const materials = useMemo(makeMaterials, []);
+  const shapes = useMemo(
     () => ({
-      skin: flat("#d9a066"),
-      shirt: flat("#e8b32a"),
-      collar: flat("#f5f0dc"),
-      trousers: flat("#37507a"),
-      shoes: flat("#f0f0f0"),
-      hair: flat("#4a3222"),
-      hat: flat("#f5f0dc"),
-      band: flat("#37507a"),
-      steel: flat("#cfd6dc"),
-      club: flat("#3a3f46"),
-      shadow: retro(
-        new THREE.MeshBasicMaterial({
-          color: "#0c2412",
-          transparent: true,
-          opacity: 0.45,
-          depthWrite: false,
-        })
-      ),
+      skull: skullGeometry(),
+      ball: new THREE.SphereGeometry(1, 20, 14),
+      cap: new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+      shoe: new THREE.CapsuleGeometry(0.055, 0.21, 8, 16)
+        .rotateZ(Math.PI / 2)
+        .scale(1, 0.85, 1),
+      sole: new THREE.CapsuleGeometry(0.056, 0.21, 6, 16)
+        .rotateZ(Math.PI / 2)
+        .scale(1.02, 0.22, 1.02),
+      iron: ironGeometry(),
     }),
     []
   );
 
-  const v = useMemo(
+  // Everything that bends. The second item is the material.
+  const tubes = useMemo(
     () => ({
-      hands: new THREE.Vector3(),
-      club: new THREE.Vector3(),
-      left: new THREE.Vector3(),
-      right: new THREE.Vector3(),
+      hips: new Tube(14, 24),
+      belt: new Tube(4, 24),
+      shirt: new Tube(18, 28),
+      neck: new Tube(6),
+      legs: [new Tube(20), new Tube(20)],
+      arms: [new Tube(18, 14), new Tube(18, 14)],
+      sleeves: [new Tube(20), new Tube(20)],
     }),
     []
   );
+  const skins: [Tube, Part][] = [
+    [tubes.hips, "trousers"],
+    [tubes.belt, "belt"],
+    [tubes.shirt, "shirt"],
+    [tubes.neck, "skin"],
+    [tubes.legs[0], "trousers"],
+    [tubes.legs[1], "trousers"],
+    [tubes.arms[0], "skin"],
+    [tubes.arms[1], "skin"],
+    [tubes.sleeves[0], "shirt"],
+    [tubes.sleeves[1], "shirt"],
+  ];
 
-  /** A point in the swing plane, `length` from `origin` at `angle`. */
-  const onPlane = (
-    out: THREE.Vector3,
-    origin: THREE.Vector3,
-    length: number,
-    angle: number
-  ) =>
-    out.set(
-      origin.x + Math.sin(TILT) * Math.cos(angle) * length,
-      origin.y - Math.cos(TILT) * Math.cos(angle) * length,
-      origin.z - Math.sin(angle) * length
-    );
+  const v = useMemo(() => {
+    const vector = () => new THREE.Vector3();
+    return {
+      pelvis: vector(),
+      spine: vector(),
+      neck: vector(),
+      center: vector(),
+      facing: vector(),
+      side: vector(),
+      front: vector(),
+      grip: vector(),
+      clubhead: vector(),
+      shaft: vector(),
+      face: vector(),
+      toe: vector(),
+      hip: vector(),
+      knee: vector(),
+      ankle: vector(),
+      shoulder: vector(),
+      sleeve: vector(),
+      hand: vector(),
+      elbow: vector(),
+      pole: vector(),
+      reference: vector(),
+      headAt: vector(),
+      basis: new THREE.Matrix4(),
+    };
+  }, []);
 
   useFrame(() => {
-    // Stand where the shot was hit from, not where the ball is now.
-    const { shotFrom, aim } = game;
+    // Stand where the shot was hit from, not where the ball is now, with the
+    // clubhead just behind the ball.
+    const { shotFrom, aim, phase } = game;
     const cos = Math.cos(aim);
     const sin = Math.sin(aim);
-    const x = shotFrom.x - cos * STANCE;
-    const z = shotFrom.z - sin * STANCE;
+    const behind = 0.055;
+    const x = shotFrom.x - cos * (STANCE + 0.03) - sin * behind;
+    const z = shotFrom.z - sin * (STANCE + 0.03) + cos * behind;
     root.current.position.set(x, heightAt(x, z), z);
     root.current.rotation.y = -aim;
-    root.current.visible = game.phase !== "done";
+    root.current.visible = phase !== "done" && phase !== "title";
+    if (!root.current.visible) return;
 
     const s = swingPosition();
-    const arms = s * (s < 0 ? 2.75 : 2.6);
-    const hinge = game.putting
+    const { putting } = game;
+    const through = putting ? 0 : smooth(0.12, 1, s); // 0 to 1 past the ball
+    const back = putting ? 0 : Math.max(0, -s);
+
+    // Hands and club, turning in the swing plane.
+    const arms = s * 2.4;
+    const hinge = putting
       ? 0
-      : Math.sign(s) * Math.max(0, Math.abs(s) - 0.12) * 1.75;
+      : Math.sign(s) * Math.max(0, Math.abs(s) - 0.1) * 2.05;
+    onPlane(v.grip, PIVOT, ARMS, arms);
+    onPlane(v.clubhead, v.grip, REACH - ARMS, arms + hinge);
+    v.shaft.subVectors(v.clubhead, v.grip).normalize();
+    const turned = arms + hinge;
+    v.face.set(
+      -Math.sin(TILT) * Math.sin(turned),
+      Math.cos(TILT) * Math.sin(turned),
+      -Math.cos(turned)
+    );
+    club.current.position.copy(v.grip);
+    v.front.copy(v.shaft).negate();
+    v.side.copy(v.face).negate();
+    v.toe.crossVectors(v.front, v.side);
+    v.basis.makeBasis(v.toe, v.front, v.side);
+    club.current.quaternion.setFromRotationMatrix(v.basis);
 
-    // Shoulders turn with the arms, hips follow through the ball.
-    torso.current.rotation.y = s * (s < 0 ? 1.35 : 1.7);
-    const turn = torso.current.rotation.y;
-    const shoulder = (out: THREE.Vector3, side: number) =>
-      out.set(
-        CHEST.x + 0.02 + Math.sin(turn) * side * 0.24,
-        CHEST.y + 0.04,
-        side * 0.24 * Math.cos(turn)
+    // Hips slide and open toward the target, and the spine comes up.
+    const lean = mix(0.6, 0.16, through);
+    const hipTurn = back * -0.6 + through * 1.35;
+    const chestTurn = putting ? s * 0.35 : back * -1.5 + through * 1.65;
+    v.pelvis.set(mix(-0.1, 0.02, through), 0.98 + through * 0.03, back * 0.03 - through * 0.12);
+    const spineAt = (out: THREE.Vector3, t: number) => {
+      // Bends more toward the top, like a back does.
+      const angle = lean * (0.75 + t * 0.4);
+      return out.set(
+        v.pelvis.x + Math.sin(angle) * t * 0.62,
+        v.pelvis.y + Math.cos(angle) * t * 0.62,
+        v.pelvis.z + through * t * 0.02
       );
-    shoulder(v.left, -1);
-    shoulder(v.right, 1);
-    onPlane(v.hands, CHEST, ARMS, arms);
-    onPlane(v.club, v.hands, REACH - ARMS, arms + hinge);
+    };
+    spineAt(v.neck, 1);
+    v.spine.subVectors(v.neck, v.pelvis).normalize();
+    const ringAxes = (turn: number) => {
+      v.facing.set(Math.cos(turn), 0, -Math.sin(turn));
+      v.side.crossVectors(v.facing, v.spine).normalize();
+      v.front.crossVectors(v.spine, v.side);
+    };
+    const wrapTorso = (
+      tube: Tube,
+      from: number,
+      to: number,
+      extra: number,
+      ripple: number
+    ) => {
+      const last = tube.rings - 1;
+      for (let i = 0; i <= last; i++) {
+        const k = Math.min(1, Math.max(0, (i - 1) / (last - 2)));
+        const t = mix(from, to, k);
+        spineAt(v.center, t);
+        ringAxes(mix(hipTurn, chestTurn, smooth(0.1, 0.8, t)));
+        const end = i === 0 || i === last ? 0.02 : dome(t, -0.2, 0);
+        // Chest forward of the spine, seat behind it.
+        v.center.addScaledVector(v.front, profile([-0.03, -0.012, 0.004, 0.018, 0.012, 0], t));
+        tube.ring(
+          i,
+          v.center,
+          v.side,
+          v.front,
+          (profile([0.165, 0.18, 0.162, 0.185, 0.21, 0.205, 0.075], t) + extra) * end,
+          (profile([0.12, 0.138, 0.12, 0.128, 0.135, 0.11, 0.068], t) + extra) * end,
+          ripple
+        );
+      }
+      tube.finish();
+    };
+    wrapTorso(tubes.hips, -0.195, 0.2, 0.002, 0);
+    wrapTorso(tubes.belt, 0.17, 0.225, 0.006, 0);
+    wrapTorso(tubes.shirt, 0.21, 1, 0.004, 0.005);
 
-    join(leftArm.current, v.left, v.hands, 0.1);
-    join(rightArm.current, v.right, v.hands, 0.1);
-    join(shaft.current, v.hands, v.club, 0.028);
-    head.current.position.copy(v.club);
-    head.current.quaternion.copy(shaft.current.quaternion);
-    heel.current.position.x = s > 0.5 ? 0.05 : 0;
-    heel.current.rotation.z = s > 0.5 ? -0.5 : 0;
+    // Head: on the ball until well after it's gone, then up to watch it.
+    const look = putting ? 0 : smooth(0.35, 1, s);
+    v.headAt
+      .copy(v.neck)
+      .add(v.hip.set(mix(0.12, 0.03, look), mix(0.13, 0.19, look), 0));
+    head.current.position.copy(v.headAt);
+    head.current.rotation.set(0, look * 1.45, mix(-0.85, 0.02, look));
+    collar.current.position.copy(v.neck).addScaledVector(v.spine, -0.005);
+    collar.current.quaternion.setFromUnitVectors(UP, v.spine);
+    v.hip.lerpVectors(v.neck, v.headAt, 0.5);
+    v.center.copy(v.neck).addScaledVector(v.spine, -0.05);
+    wrapLimb(tubes.neck, v.center, v.hip, v.headAt, FORWARD, () => 0.054);
+
+    for (const i of [0, 1]) {
+      const way = i === 0 ? -1 : 1; // 0 is the lead side, toward the target
+      const trailing = i === 1 ? through : 0;
+
+      // Legs. At the finish the trailing foot rolls up onto its toe.
+      ringAxes(hipTurn);
+      v.hip.copy(v.pelvis).addScaledVector(v.side, way * 0.085);
+      v.ankle.set(mix(0, 0.03, trailing), mix(0.1, 0.25, trailing), way * 0.25 - trailing * 0.03);
+      v.knee.set(
+        mix(0.12, 0.17, trailing) - (i === 0 ? through * 0.09 : 0),
+        0.53,
+        way * 0.215 - trailing * 0.2 + (i === 0 ? back * 0.07 : 0)
+      );
+      wrapLimb(
+        tubes.legs[i],
+        v.hip,
+        v.knee,
+        v.ankle,
+        FORWARD,
+        (t) =>
+          profile([0.118, 0.112, 0.098, 0.086, 0.082, 0.078, 0.08], t) *
+          dome(t, -0.1, 0.02),
+        -0.098,
+        1,
+        0.022
+      );
+      const foot = feet.current[i]!;
+      foot.position.set(v.ankle.x, v.ankle.y - 0.1, v.ankle.z);
+      foot.rotation.set(0, (i === 0 ? 0.3 : -0.08) + trailing * 0.7, -trailing * 0.95);
+
+      // Arms, from the turned shoulders to the grip.
+      spineAt(v.shoulder, 0.88);
+      ringAxes(chestTurn);
+      v.shoulder.addScaledVector(v.side, way * 0.187);
+      v.hand.copy(v.grip).addScaledVector(v.shaft, way * 0.045);
+      v.pole.set(-0.35, -1, way * 0.35);
+      elbow(v.elbow, v.shoulder, v.hand, UPPER_ARM, FOREARM, v.pole);
+      v.reference.subVectors(v.elbow, v.shoulder).cross(v.sleeve.subVectors(v.hand, v.elbow));
+      if (v.reference.lengthSq() < 1e-6) v.reference.set(0.3, 0.2, 1);
+      v.reference.normalize();
+      wrapLimb(tubes.arms[i], v.shoulder, v.elbow, v.hand, v.reference, (t) =>
+        profile([0.055, 0.056, 0.05, 0.047, 0.05, 0.042, 0.032], t),
+        0.14
+      );
+      wrapLimb(
+        tubes.sleeves[i],
+        v.shoulder,
+        v.elbow,
+        v.hand,
+        v.reference,
+        (t) =>
+          profile([0.085, 0.081, 0.075, 0.073], t / 0.36) * dome(t, -0.12, 0.02),
+        -0.118,
+        0.36,
+        0.02
+      );
+      const hand = hands.current[i]!;
+      hand.position.copy(v.hand);
+      hand.quaternion.copy(club.current.quaternion);
+    }
+
+    const name = CLUBS[game.club].name;
+    putter.current.visible = putting;
+    wood.current.visible = name === "Driver" || name === "3 Wood";
+    iron.current.visible = !putting && !wood.current.visible;
+    wood.current.scale.setScalar(name === "Driver" ? 1 : 0.78);
   });
 
-  const box = (
-    material: THREE.Material,
+  const part = (
+    material: Part,
+    geometry: THREE.BufferGeometry,
     position: [number, number, number],
-    scale: [number, number, number],
+    scale: [number, number, number] | number = 1,
     rotation: [number, number, number] = [0, 0, 0]
   ) => (
     <mesh
-      geometry={unitBox}
-      material={material}
+      geometry={geometry}
+      material={materials[material]}
       position={position}
       scale={scale}
       rotation={rotation}
+      castShadow
+      receiveShadow
     />
   );
 
+  const length = REACH - ARMS;
   return (
     <group ref={root}>
+      {skins.map(([tube, material], i) => (
+        <mesh
+          key={i}
+          geometry={tube.geometry}
+          material={materials[material]}
+          frustumCulled={false}
+          castShadow
+          receiveShadow
+        />
+      ))}
+
       <mesh
-        material={materials.shadow}
-        position={[0.35, 0.03, -0.25]}
-        rotation={[-Math.PI / 2, 0, 0.4]}
-        scale={[1, 0.45, 1]}
+        ref={collar}
+        material={materials.white}
+        rotation={[Math.PI / 2, 0, 0]}
+        castShadow
       >
-        <circleGeometry args={[0.8, 10]} />
+        <cylinderGeometry args={[0.063, 0.072, 0.035, 20, 1, true]} />
       </mesh>
 
-      {/* legs */}
-      {box(materials.shoes, [0.06, 0.05, -0.25], [0.32, 0.1, 0.14])}
-      <mesh
-        ref={heel}
-        geometry={unitBox}
-        material={materials.shoes}
-        position={[0, 0.05, 0.25]}
-        scale={[0.32, 0.1, 0.14]}
-      />
-      {box(materials.trousers, [0.0, 0.48, -0.19], [0.2, 0.84, 0.19], [0.12, 0, 0])}
-      {box(materials.trousers, [0.0, 0.48, 0.19], [0.2, 0.84, 0.19], [-0.12, 0, 0])}
-      {box(materials.trousers, [-0.02, 0.9, 0], [0.28, 0.24, 0.42])}
-
-      {/* torso, bent at the hips and turning around the spine */}
-      <group position={[-0.02, 0.95, 0]} rotation={[0, 0, -0.38]}>
-        <group ref={torso}>
-          {box(materials.shirt, [0, 0.17, 0], [0.27, 0.34, 0.4])}
-          {box(materials.shirt, [0, 0.45, 0], [0.31, 0.28, 0.52])}
-        </group>
-        {box(materials.collar, [0.01, 0.6, 0], [0.15, 0.06, 0.17])}
-        {/* the head stays on the ball */}
-        {box(materials.skin, [0.03, 0.75, 0], [0.22, 0.25, 0.19])}
-        {box(materials.hair, [-0.06, 0.77, 0], [0.1, 0.2, 0.21])}
-        {box(materials.hat, [0.02, 0.92, 0], [0.26, 0.12, 0.23])}
-        {box(materials.band, [0.02, 0.87, 0], [0.27, 0.04, 0.24])}
-        {box(materials.hat, [0.19, 0.86, 0], [0.18, 0.03, 0.2])}
+      <group ref={head} rotation-order="YZX">
+        {part("skin", shapes.skull, [0, 0, 0])}
+        {part("skin", shapes.ball, [0.108, -0.012, 0], [0.02, 0.026, 0.014])}
+        {part("skin", shapes.ball, [0.09, -0.066, 0], [0.018, 0.009, 0.026])}
+        {part("dark", shapes.ball, [0.092, 0.018, 0.031], [0.011, 0.007, 0.013])}
+        {part("dark", shapes.ball, [0.092, 0.018, -0.031], [0.011, 0.007, 0.013])}
+        {part("skin", shapes.ball, [-0.004, -0.008, 0.082], [0.02, 0.031, 0.01], [0, 0.3, 0])}
+        {part("skin", shapes.ball, [-0.004, -0.008, -0.082], [0.02, 0.031, 0.01], [0, -0.3, 0])}
+        {part("hair", shapes.ball, [-0.022, 0.016, 0], [0.094, 0.1, 0.0845])}
+        {part("white", shapes.cap, [-0.004, 0.034, 0], [0.117, 0.108, 0.093])}
+        {part("white", shapes.ball, [0.115, 0.04, 0], [0.085, 0.008, 0.074], [0, 0, -0.16])}
+        {part("trousers", shapes.ball, [-0.004, 0.142, 0], 0.008)}
       </group>
 
-      <mesh ref={leftArm} geometry={unitBox} material={materials.skin} />
-      <mesh ref={rightArm} geometry={unitBox} material={materials.skin} />
-      <mesh ref={shaft} geometry={unitBox} material={materials.steel} />
-      <mesh
-        ref={head}
-        geometry={unitBox}
-        material={materials.club}
-        scale={[0.16, 0.08, 0.1]}
-      />
+      {[0, 1].map((i) => (
+        <group key={i} ref={(group) => (feet.current[i] = group)}>
+          {part("white", shapes.shoe, [0.075, 0.052, 0])}
+          {part("sole", shapes.sole, [0.075, 0.014, 0])}
+        </group>
+      ))}
+      {[0, 1].map((i) => (
+        <mesh
+          key={i}
+          ref={(mesh) => (hands.current[i] = mesh)}
+          geometry={shapes.ball}
+          material={i === 0 ? materials.white : materials.skin}
+          scale={[0.042, 0.056, 0.04]}
+          castShadow
+        />
+      ))}
+
+      {/* the club hangs down from the hands */}
+      <group ref={club}>
+        <mesh material={materials.dark} position={[0, -0.02, 0]} castShadow>
+          <cylinderGeometry args={[0.015, 0.011, 0.3, 10]} />
+        </mesh>
+        <mesh material={materials.steel} position={[0, -length / 2 - 0.05, 0]} castShadow>
+          <cylinderGeometry args={[0.0075, 0.0055, length - 0.1, 8]} />
+        </mesh>
+        <group position={[0, -length, 0]} rotation={[0, 0, -TILT]}>
+          <mesh
+            ref={iron}
+            geometry={shapes.iron}
+            material={materials.steel}
+            position={[0, 0.006, -0.006]}
+            rotation={[0.35, 0, 0]}
+            castShadow
+          />
+          <group ref={wood}>
+            {part("graphite", shapes.ball, [0.05, 0.04, 0.03], [0.068, 0.036, 0.062])}
+            {part("steel", shapes.ball, [0.05, 0.036, -0.018], [0.052, 0.028, 0.018])}
+          </group>
+          <mesh
+            ref={putter}
+            material={materials.steel}
+            position={[0.035, 0.018, 0]}
+            castShadow
+          >
+            <boxGeometry args={[0.12, 0.028, 0.026]} />
+          </mesh>
+        </group>
+      </group>
     </group>
   );
 }

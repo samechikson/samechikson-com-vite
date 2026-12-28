@@ -9,6 +9,7 @@ import { BOUNDS, HOLE } from "./game/course";
 import { CLUBS } from "./game/clubs";
 import { sounds } from "./game/sounds";
 import { courseMap } from "./scene/paint";
+import { targetTag } from "./scene/Props";
 
 const METER_MIN = -15;
 const METER_MAX = 112;
@@ -87,7 +88,7 @@ function Meter() {
 }
 
 const MAP_CROP = { minX: -88, maxX: 72, minD: -20, maxD: 395 };
-const MAP_SCALE = 0.4;
+const MAP_SCALE = 1; // drawn at twice its size on screen
 const MAP_WIDTH = (MAP_CROP.maxX - MAP_CROP.minX) * MAP_SCALE;
 const MAP_HEIGHT = (MAP_CROP.maxD - MAP_CROP.minD) * MAP_SCALE;
 
@@ -114,14 +115,17 @@ function CourseMap() {
     ];
     const dot = (x: number, z: number, size: number, color: string) => {
       const [px, py] = at(x, z);
-      context.fillStyle = "#000";
-      context.fillRect(px - size / 2 - 1, py - size / 2 - 1, size + 2, size + 2);
+      context.beginPath();
+      context.arc(px, py, size, 0, Math.PI * 2);
       context.fillStyle = color;
-      context.fillRect(px - size / 2, py - size / 2, size, size);
+      context.fill();
+      context.strokeStyle = "#000a";
+      context.stroke();
     };
     const { shotFrom, aim, reach, ball, cup } = game;
+    context.lineWidth = 2;
     if (game.phase !== "flight" && game.phase !== "result") {
-      context.strokeStyle = "#ffd23f";
+      context.strokeStyle = "#fff";
       context.beginPath();
       context.moveTo(...at(shotFrom.x, shotFrom.z));
       context.lineTo(
@@ -132,12 +136,12 @@ function CourseMap() {
       );
       context.stroke();
     }
-    dot(cup.x, cup.z, 3, "#e23b2e");
-    dot(ball.pos.x, ball.pos.z, 3, "#fff");
+    dot(cup.x, cup.z, 5, "#e23b2e");
+    dot(ball.pos.x, ball.pos.z, 5, "#fff");
   });
   return (
     <canvas
-      className="map panel"
+      className="map"
       ref={canvas}
       width={MAP_WIDTH}
       height={MAP_HEIGHT}
@@ -155,8 +159,49 @@ function WindArrow() {
     if (arrow.current) arrow.current.style.rotate = `${angle}rad`;
   });
   return (
-    <svg ref={arrow} viewBox="0 0 10 10" width="26" height="26" aria-hidden>
-      <path d="M5 0 9 5H6v5H4V5H1z" fill="#ffd23f" />
+    <svg ref={arrow} viewBox="0 0 20 20" width="22" height="22" aria-hidden>
+      <path d="M10 1 17 18 10 14 3 18z" fill="#fff" stroke="#0008" />
+    </svg>
+  );
+}
+
+/** Floats over the landing spot and shows how far above or below you it is. */
+function TargetTag() {
+  const tag = useRef<HTMLDivElement>(null);
+  const label = useRef<HTMLSpanElement>(null);
+  useAnimationFrame(() => {
+    if (!tag.current || !label.current) return;
+    const { x, y, rise, visible } = targetTag;
+    tag.current.style.visibility = visible ? "visible" : "hidden";
+    tag.current.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+    const feet = Math.round(rise);
+    label.current.textContent = `${feet < 0 ? "▼" : "▲"} ${Math.abs(feet)} ft`;
+  });
+  return (
+    <div className="tag" ref={tag} aria-hidden>
+      <span ref={label} />
+    </div>
+  );
+}
+
+function ordinal(n: number) {
+  const ends = ["th", "st", "nd", "rd"];
+  const teen = n % 100 > 10 && n % 100 < 14;
+  return `${n}${(!teen && ends[n % 10]) || "th"}`;
+}
+
+/** A small picture of the kind of club in hand. */
+function ClubIcon() {
+  const name = CLUBS[game.club].name;
+  const head = game.putting
+    ? "M8 25h22v5H8z"
+    : name === "Driver" || name === "3 Wood"
+      ? "M6 28c0-8 8-11 15-10 7 1 10 5 10 10z"
+      : "M7 27 28 13c4 4 4 11 1 17H10c-3 0-4-2-3-3z";
+  return (
+    <svg viewBox="0 0 48 34" width="48" height="34" aria-hidden>
+      <path d="m28 20 16-19" stroke="#e8ecee" strokeWidth="2.5" />
+      <path d={head} fill="#c9d0d4" stroke="#4a5257" />
     </svg>
   );
 }
@@ -193,8 +238,9 @@ function Controls() {
   const aiming = phase === "aim";
   const club = CLUBS[game.club];
   return (
-    <div className="controls panel">
+    <div className="controls">
       <div className="club">
+        <ClubIcon />
         <button
           aria-label="Longer club"
           disabled={!aiming}
@@ -234,6 +280,15 @@ function Controls() {
         <button aria-label="Aim right" disabled={!aiming} {...holdToTurn(1)}>
           ▶
         </button>
+      </div>
+      <div className="conditions">
+        <div>
+          <WindArrow />
+          {game.windMph} mph
+        </div>
+        <div>
+          {game.lie} <b>{game.lieQuality}%</b>
+        </div>
       </div>
     </div>
   );
@@ -326,42 +381,36 @@ function Hud() {
     );
   }
 
-  const toPin = phase === "done"
-    ? "In"
-    : game.putting
-    ? `${Math.max(1, Math.round(game.pinYards * 3))} ft`
-    : `${Math.round(game.pinYards)} yds`;
+  const toPin =
+    phase === "done"
+      ? "In the hole"
+      : game.putting
+        ? `${Math.max(1, Math.round(game.pinYards * 3))} ft`
+        : `${Math.round(game.pinYards)} yds`;
+  const shot = phase === "aim" ? game.strokes + 1 : Math.max(1, game.strokes);
 
   return (
     <div className="hud">
       <div className="top">
-        <div className="score panel">
-          <div className="hole">
-            Hole {HOLE.number} <b>Par {HOLE.par}</b>
+        <div className="bar">
+          <div>
+            <span>Hole {HOLE.number}</span>
+            <span>Par {HOLE.par}</span>
           </div>
-          <dl>
-            <div>
-              <dt>{phase === "aim" ? "Shot" : "Strokes"}</dt>
-              <dd>{phase === "aim" ? game.strokes + 1 : game.strokes}</dd>
-            </div>
-            <div>
-              <dt>To pin</dt>
-              <dd>{toPin}</dd>
-            </div>
-            <div>
-              <dt>Lie</dt>
-              <dd>{game.ball.mode === "air" ? "Air" : game.lie}</dd>
-            </div>
-          </dl>
+          <div>
+            <span>{ordinal(shot)} shot</span>
+            <span>{toPin}</span>
+          </div>
         </div>
         <div className="side">
-          <div className="wind panel">
-            <WindArrow />
-            <span>{game.windMph} mph</span>
+          <div className="bar right">
+            <div>
+              <span>{HOLE.place.split(",")[0]}</span>
+            </div>
           </div>
           <CourseMap />
           <button
-            className="mute panel"
+            className="mute"
             onClick={() => {
               sounds.toggleMute();
               refresh();
@@ -372,14 +421,16 @@ function Hud() {
         </div>
       </div>
 
+      <TargetTag />
+
       {(phase === "flight" || phase === "result") && (
-        <div className="caption panel" role="status">
+        <div className="caption" role="status">
           {phase === "flight" ? game.lastShot : game.message}
         </div>
       )}
 
       {phase === "done" && (
-        <div className="card panel" role="status">
+        <div className="card" role="status">
           <h2>{game.message}</h2>
           <p>
             {game.strokes} {game.strokes === 1 ? "stroke" : "strokes"} on a par{" "}

@@ -39,11 +39,11 @@ function CameraRig() {
     if (cut) s.chasing = false;
 
     // Slide the picture up while the controls cover the bottom of the screen.
-    let shift = 0.15;
+    let shift = 0.21;
     if (phase === "title" || (s.chasing && !putting)) shift = 0;
-    else if (view.aspect < 0.8) shift = putting ? 0.06 : 0.17;
+    else if (view.aspect < 0.8) shift = putting ? 0.08 : 0.17;
     else if (size.height < 480) shift = putting ? 0.1 : 0.24;
-    else if (putting) shift = 0;
+    else if (putting) shift = 0.05;
     view.setViewOffset(
       size.width,
       size.height,
@@ -70,13 +70,14 @@ function CameraRig() {
     } else if (swinging || watching) {
       s.chasing = false;
       s.heading.set(Math.sin(aim), 0, -Math.cos(aim));
-      const back = putting ? 3.6 : 5.6;
+      // Close enough to see the golfer, unless a narrow screen would crop them.
+      const back = view.aspect < 0.8 ? (putting ? 4.2 : 5) : putting ? 3.4 : 3.9;
       const x = shotFrom.x - s.heading.x * back;
       const z = shotFrom.z - s.heading.z * back;
       const base = ground(shotFrom.x, shotFrom.z);
       s.goal.set(
         x,
-        Math.max(base + (putting ? 1.75 : 2.7), ground(x, z) + 1),
+        Math.max(base + (putting ? 1.75 : 2), ground(x, z) + 1),
         z
       );
       const ahead = putting ? 3 : 20;

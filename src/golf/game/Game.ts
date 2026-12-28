@@ -167,6 +167,11 @@ export class Game {
     return CLUBS[this.club].carry * this.liePower(this.club);
   }
 
+  /** Percent of full power the lie allows. */
+  get lieQuality() {
+    return Math.round(this.liePower(this.club) * 100);
+  }
+
   private liePower(club: number) {
     const lie = this.lie;
     const wedge = CLUBS[club].carry < 100;

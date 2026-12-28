@@ -26,7 +26,7 @@ export const HOLE = {
 };
 
 export const BOUNDS = { minX: -130, maxX: 110, minD: -44, maxD: 436 };
-export const CELL = 4;
+export const CELL = 2;
 export const WATER_LEVEL = -2.2;
 
 const CENTERLINE: Point[] = [

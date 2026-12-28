@@ -1,55 +1,84 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import React, { useEffect, useState } from "react";
+import React, { useRef } from "react";
+import * as THREE from "three";
 import { game } from "../game/Game";
+import { heightAt } from "../game/course";
 import CameraRig from "./CameraRig";
 import Golfer from "./Golfer";
 import { Ball, Flag, Markers, Trail } from "./Props";
 import Sky, { HAZE } from "./Sky";
 import Terrain from "./Terrain";
 import Trees from "./Trees";
-import { resolution } from "./retro";
-
-const LINES = 260; // pixels across the short side of the screen
-
-function chunkiness() {
-  const short = Math.min(window.innerWidth, window.innerHeight);
-  return Math.min(1, LINES / short);
-}
 
 function Tick() {
-  const gl = useThree((state) => state.gl);
-  useFrame((_, delta) => {
-    gl.getDrawingBufferSize(resolution.value);
-    game.update(delta);
-  }, -2);
+  useFrame((_, delta) => game.update(delta), -2);
   return null;
 }
 
-function Scene() {
-  // Rendering well below screen size, then scaling up with hard pixels.
-  const [dpr, setDpr] = useState(chunkiness);
-  useEffect(() => {
-    const onResize = () => setDpr(chunkiness());
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+/** Trades sharpness for smoothness when a device can't keep up. */
+function KeepUp() {
+  const setDpr = useThree((state) => state.setDpr);
+  const watch = useRef({ time: 0, frames: 0 });
+  useFrame(({ viewport }, delta) => {
+    if (delta > 0.25) return; // back from another tab
+    const w = watch.current;
+    w.time += delta;
+    w.frames++;
+    if (w.time < 2) return;
+    const slow = w.frames / w.time < 40;
+    if (slow && viewport.dpr > 0.8) setDpr(Math.max(0.8, viewport.dpr * 0.8));
+    w.time = w.frames = 0;
+  });
+  return null;
+}
 
+const SUN = new THREE.Vector3(-42, 62, 34);
+
+/** Sunlight, with a shadow map kept tight around whoever is hitting. */
+function Sun() {
+  const light = useRef<THREE.DirectionalLight>(null!);
+  useFrame(({ scene }) => {
+    const { x, z } = game.shotFrom;
+    const { target, position } = light.current;
+    if (!target.parent) scene.add(target);
+    target.position.set(x, heightAt(x, z), z);
+    position.copy(target.position).add(SUN);
+  });
+  return (
+    <directionalLight
+      ref={light}
+      color="#fff3dc"
+      intensity={2.5}
+      castShadow
+      shadow-mapSize={[1024, 1024]}
+      shadow-bias={-0.0006}
+      shadow-normalBias={0.01}
+      shadow-radius={3}
+    >
+      <orthographicCamera attach="shadow-camera" args={[-4, 4, 4, -4, 40, 130]} />
+    </directionalLight>
+  );
+}
+
+function Scene() {
   return (
     <div id="canvas-container">
       <Canvas
         flat
-        dpr={dpr}
-        gl={{ antialias: false }}
+        shadows="soft"
+        dpr={[1, 2]}
+        gl={{ alpha: false }}
         camera={{ fov: 46, near: 0.3, far: 2000 }}
         onPointerDown={() => {
           // Clicking anywhere works mid-swing, but never starts one.
           if (game.phase === "power" || game.phase === "accuracy") game.press();
         }}
       >
-        <fog attach="fog" args={[HAZE, 120, 780]} />
-        <ambientLight intensity={1.5} />
-        <directionalLight intensity={2.2} position={[-60, 80, 30]} />
+        <fog attach="fog" args={[HAZE, 90, 900]} />
+        <hemisphereLight args={["#dbe9f5", "#6f7d4c", 1.7]} />
+        <Sun />
         <Tick />
+        <KeepUp />
         <CameraRig />
         <Sky />
         <Terrain />
