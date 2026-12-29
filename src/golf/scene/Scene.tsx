@@ -6,7 +6,8 @@ import { HOLE, heightAt } from "../game/course";
 import CameraRig from "./CameraRig";
 import Golfer from "./Golfer";
 import { Ball, Flag, Markers, Stakes, Trail } from "./Props";
-import Sky, { HAZE } from "./Sky";
+import { HAZE } from "./palette";
+import Sky from "./Sky";
 import Terrain from "./Terrain";
 import Trees from "./Trees";
 
@@ -32,7 +33,7 @@ function KeepUp() {
   return null;
 }
 
-const SUN = new THREE.Vector3(-42, 62, 34);
+const SUN = new THREE.Vector3(-38, 60, 26);
 
 /** Sunlight, with a shadow map kept tight around whoever is hitting. */
 function Sun() {
@@ -47,8 +48,8 @@ function Sun() {
   return (
     <directionalLight
       ref={light}
-      color="#fff3dc"
-      intensity={2.5}
+      color="#fff6ea"
+      intensity={1.9}
       castShadow
       shadow-mapSize={[1024, 1024]}
       shadow-bias={-0.0006}
@@ -89,8 +90,8 @@ function Scene() {
       >
         {/* shows in the gap past the far edge of the land from high up */}
         <color attach="background" args={[HAZE]} />
-        <fog attach="fog" args={[HAZE, 90, 900]} />
-        <hemisphereLight args={["#dbe9f5", "#6f7d4c", 1.7]} />
+        <fog attach="fog" args={[HAZE, 160, 800]} />
+        <hemisphereLight args={["#f6fcff", "#d9dbd6", 2]} />
         <Sun />
         <Tick />
         <KeepUp />

@@ -1,9 +1,14 @@
 import { useFrame } from "@react-three/fiber";
 import React, { useMemo, useRef } from "react";
 import * as THREE from "three";
+import { Line2 } from "three/examples/jsm/lines/Line2.js";
+import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { game } from "../game/Game";
 import { HOLE, floorAt, heightAt } from "../game/course";
 import { CUP_RADIUS } from "../game/physics";
+import { INK, RED, WHITE } from "./palette";
+import { bands } from "./textures";
 
 const basic = (options: THREE.MeshBasicMaterialParameters) =>
   new THREE.MeshBasicMaterial(options);
@@ -12,12 +17,13 @@ const basic = (options: THREE.MeshBasicMaterialParameters) =>
 export function Ball() {
   const ball = useRef<THREE.Mesh>(null!);
   const shadow = useRef<THREE.Mesh>(null!);
-  const white = useMemo(
+  // Red, because a white ball would vanish on this ground.
+  const red = useMemo(
     () =>
-      new THREE.MeshStandardMaterial({
-        color: "#ffffff",
-        emissive: "#8a8a8a",
-        roughness: 0.4,
+      new THREE.MeshLambertMaterial({
+        color: RED,
+        emissive: RED,
+        emissiveIntensity: 0.25,
         fog: false,
       }),
     []
@@ -25,7 +31,7 @@ export function Ball() {
   const dark = useMemo(
     () =>
       basic({
-        color: "#08200e",
+        color: INK,
         transparent: true,
         opacity: 0.55,
         depthWrite: false,
@@ -36,7 +42,7 @@ export function Ball() {
   useFrame(({ camera }) => {
     const { pos, mode } = game.ball;
     const distance = camera.position.distanceTo(ball.current.position);
-    const radius = Math.max(0.027, distance * 0.0034);
+    const radius = Math.max(0.027, distance * 0.004);
     ball.current.position.set(pos.x, pos.y + radius, pos.z);
     ball.current.scale.setScalar(radius);
     ball.current.visible = mode !== "water" && mode !== "holed";
@@ -51,7 +57,7 @@ export function Ball() {
       <mesh ref={shadow} material={dark} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[1, 20]} />
       </mesh>
-      <mesh ref={ball} material={white}>
+      <mesh ref={ball} material={red}>
         <sphereGeometry args={[1, 20, 14]} />
       </mesh>
     </>
@@ -59,41 +65,83 @@ export function Ball() {
 }
 
 const TRAIL_POINTS = 600;
+const MARKS = 12; // shots that stay drawn on the ground
 
+/** A line with the same thickness on screen at any distance. */
+function inkLine(color: string, linewidth: number) {
+  const geometry = new LineGeometry();
+  geometry.setPositions(new Float32Array(TRAIL_POINTS * 3));
+  const line = new Line2(
+    geometry,
+    new LineMaterial({ color, linewidth, fog: false })
+  );
+  line.frustumCulled = false;
+  line.visible = false;
+  return line;
+}
+
+/** Runs a line through the points, or along the ground under them. */
+function follow(line: Line2, points: typeof game.trail, onGround: boolean) {
+  const count = Math.min(points.length, TRAIL_POINTS);
+  line.visible = count > 1;
+  if (!line.visible) return;
+  const ends = line.geometry.attributes
+    .instanceStart as THREE.InterleavedBufferAttribute;
+  const { array } = ends.data; // each segment holds both of its ends
+  for (let i = 0; i < count; i++) {
+    const { x, y, z } = points[i];
+    const height = (onGround ? floorAt(x, z) : y) + 0.05;
+    if (i < count - 1) array.set([x, height, z], i * 6);
+    if (i > 0) array.set([x, height, z], i * 6 - 3);
+  }
+  ends.data.needsUpdate = true;
+  line.geometry.instanceCount = count - 1;
+}
+
+/**
+ * The ball draws as it goes: a red line through the air, and a black one along
+ * the ground that stays until the hole is finished.
+ */
 export function Trail() {
-  const line = useMemo(() => {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute(
-      "position",
-      new THREE.BufferAttribute(new Float32Array(TRAIL_POINTS * 3), 3)
-    );
-    const result = new THREE.Line(
-      geometry,
-      new THREE.LineBasicMaterial({
-        color: "#ffffff",
-        transparent: true,
-        opacity: 0.7,
-        fog: false,
-      })
-    );
-    result.frustumCulled = false;
-    return result;
-  }, []);
+  const { air, marks, state } = useMemo(
+    () => ({
+      air: inkLine(RED, 3),
+      marks: Array.from({ length: MARKS }, () => inkLine(INK, 2.5)),
+      state: { trail: game.trail, length: 0, next: 0 },
+    }),
+    []
+  );
 
   useFrame(() => {
-    const points = game.trail;
-    const count = Math.min(points.length, TRAIL_POINTS);
-    const position = line.geometry.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < count; i++) {
-      const { x, y, z } = points[i];
-      position.setXYZ(i, x, y + 0.05, z);
+    const { trail, phase, strokes } = game;
+    if (phase === "loading" || (phase === "aim" && strokes === 0)) {
+      marks.forEach((mark) => (mark.visible = false));
+      air.visible = false;
+      return;
     }
-    position.needsUpdate = true;
-    line.geometry.setDrawRange(0, count);
-    line.visible = count > 1;
+    if (trail !== state.trail) {
+      // A new shot takes the next line, and in the end the oldest one.
+      state.trail = trail;
+      state.length = 0;
+      state.next = (state.next + 1) % MARKS;
+    }
+    if (trail.length !== state.length) {
+      state.length = trail.length;
+      follow(marks[state.next], trail, true);
+      follow(air, trail, false);
+    }
+    air.visible =
+      trail.length > 1 && (phase === "flight" || phase === "result") && !game.putting;
   });
 
-  return <primitive object={line} />;
+  return (
+    <>
+      <primitive object={air} />
+      {marks.map((mark, i) => (
+        <primitive key={i} object={mark} />
+      ))}
+    </>
+  );
 }
 
 // Hinged on the pole rather than at its middle.
@@ -109,15 +157,15 @@ export function Flag() {
   const flag = useRef<THREE.Mesh>(null!);
   const materials = useMemo(
     () => ({
-      cup: basic({ color: "#10160f" }),
-      rim: basic({ color: "#e9ece4" }),
-      pole: new THREE.MeshStandardMaterial({
-        color: "#f2efdc",
-        roughness: 0.4,
+      cup: basic({ color: INK }),
+      rim: basic({ color: WHITE }),
+      pole: new THREE.MeshLambertMaterial({
+        map: bands([WHITE, RED, WHITE, RED, WHITE, RED, WHITE]),
       }),
       flag: new THREE.MeshLambertMaterial({
-        color: "#d8322a",
-        emissive: "#4a0f0c",
+        color: RED,
+        emissive: RED,
+        emissiveIntensity: 0.25,
         side: THREE.DoubleSide,
       }),
     }),
@@ -197,11 +245,17 @@ function stakeSpots() {
   return spots;
 }
 
-/** White stakes, a little bigger than life so they show from the fairway. */
+/** Stripes round the side of a post, with plain red ends. */
+const stripedPost = (colors: string[]) => {
+  const end = new THREE.MeshLambertMaterial({ color: RED });
+  return [new THREE.MeshLambertMaterial({ map: bands(colors) }), end, end];
+};
+
+/** Striped posts, bigger than life so they show from the fairway. */
 export function Stakes() {
   const spots = useMemo(stakeSpots, []);
-  const white = useMemo(
-    () => new THREE.MeshLambertMaterial({ color: "#ffffff" }),
+  const striped = useMemo(
+    () => stripedPost([RED, WHITE, RED, WHITE, RED]),
     []
   );
   return (
@@ -209,11 +263,10 @@ export function Stakes() {
       {spots.map(([x, d], i) => (
         <mesh
           key={i}
-          material={white}
-          position={[x, heightAt(x, -d) + 0.55, -d]}
-          castShadow
+          material={striped}
+          position={[x, heightAt(x, -d) + 0.7, -d]}
         >
-          <boxGeometry args={[0.16, 1.3, 0.16]} />
+          <cylinderGeometry args={[0.22, 0.22, 1.6, 12]} />
         </mesh>
       ))}
     </>
@@ -229,7 +282,7 @@ export const targetTag = { x: 0, y: 0, rise: 0, visible: false };
 export function Markers() {
   const point = useMemo(() => new THREE.Vector3(), []);
   const markers = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: "#f1ead2", roughness: 0.4 }),
+    () => stripedPost([RED, WHITE, RED]),
     []
   );
 
@@ -254,11 +307,10 @@ export function Markers() {
         <mesh
           key={x}
           material={markers}
-          position={[x, heightAt(x, -0.6) + 0.07, -0.6]}
-          scale={[1, 0.8, 1]}
+          position={[x, heightAt(x, -0.6) + 0.17, -0.6]}
           castShadow
         >
-          <sphereGeometry args={[0.09, 18, 12]} />
+          <cylinderGeometry args={[0.09, 0.09, 0.36, 16]} />
         </mesh>
       ))}
     </>

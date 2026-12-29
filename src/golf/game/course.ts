@@ -246,13 +246,18 @@ export function surfaceAt(x: number, z: number): Surface {
   return neighbors.some((other) => inside(other, x, d)) ? "fairway" : "rough";
 }
 
-/** For painting: the holes next door stay mown even where they're out. */
-export function isMown(x: number, d: number) {
-  return neighbors.some((other) => inside(other, x, d));
-}
+/** The rounded shapes on the ground, for painting. */
+export const outlines = () => ({
+  fairways,
+  neighbors,
+  otherGreens,
+  greenEdge,
+  bunkers,
+  outside,
+});
 
-/** For painting: another hole's green looks like one, but plays as fairway. */
-export function isOtherGreen(x: number, d: number) {
+/** Another hole's green looks like one, but plays as fairway. */
+function isOtherGreen(x: number, d: number) {
   return otherGreens.some((other) => inside(other, x, d));
 }
 
