@@ -69,19 +69,19 @@ function CameraRig() {
       s.chasing = false;
       s.heading.set(Math.sin(aim), 0, -Math.cos(aim));
       // Close enough to see the golfer, unless a narrow screen would crop them.
-      const back = view.aspect < 0.8 ? (putting ? 4.2 : 5) : putting ? 3.4 : 3.9;
+      const back = view.aspect < 0.8 ? (putting ? 4.6 : 7) : putting ? 4 : 7.5;
       const x = shotFrom.x - s.heading.x * back;
       const z = shotFrom.z - s.heading.z * back;
       const base = floorAt(shotFrom.x, shotFrom.z);
       s.goal.set(
         x,
-        Math.max(base + (putting ? 1.75 : 2), floorAt(x, z) + 1),
+        Math.max(base + (putting ? 2.3 : 3.3), floorAt(x, z) + 1),
         z
       );
       const ahead = putting ? 3 : 20;
       s.goalLook.set(
         shotFrom.x + s.heading.x * ahead,
-        base + (putting ? 0.15 : 1.5),
+        base + (putting ? 0 : view.aspect < 0.8 ? -1.5 : 0.2),
         shotFrom.z + s.heading.z * ahead
       );
       if (watching && !putting) {
@@ -106,12 +106,12 @@ function CameraRig() {
         s.heading.z += (vel.z / speed - s.heading.z) * turn;
       }
       const height = pos.y - floorAt(pos.x, pos.z);
-      const back = putting ? 3.4 : 11;
+      const back = putting ? 4 : 15;
       const x = pos.x - s.heading.x * back;
       const z = pos.z - s.heading.z * back;
       s.goal.set(
         x,
-        Math.max(pos.y + (putting ? 1.6 : 3 - Math.min(1.5, height / 20)), floorAt(x, z) + 1.2),
+        Math.max(pos.y + (putting ? 2.2 : 8), floorAt(x, z) + 1.2),
         z
       );
       s.goalLook.set(

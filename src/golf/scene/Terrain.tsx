@@ -14,7 +14,8 @@ import {
   surfaceAt,
 } from "../game/course";
 import { paintings } from "./paint";
-import { canvasTexture, grassTexture, smoothTexture } from "./textures";
+import { LAND, WATER } from "./palette";
+import { smoothTexture } from "./textures";
 
 const GRID_OPACITY = 0.7;
 const gridStrength = { value: 0 };
@@ -87,7 +88,6 @@ function buildLand() {
   geometry.computeVertexNormals();
 
   const greenTexture = smoothTexture(patch.map);
-  const grass = grassTexture();
   const slopes = slopeTexture(slopesX, slopesD, slopesSize);
   const material = new THREE.MeshLambertMaterial({
     map: smoothTexture(course),
@@ -96,7 +96,6 @@ function buildLand() {
   material.customProgramCacheKey = () => `land-${HOLE.number}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGreen = { value: greenTexture };
-    shader.uniforms.uGrass = { value: grass };
     shader.uniforms.uGrid = gridStrength;
     shader.uniforms.uTime = gridTime;
     shader.uniforms.uSlopes = { value: slopes };
@@ -109,7 +108,6 @@ function buildLand() {
         /* glsl */ `#include <common>
         varying vec3 vLand;
         uniform sampler2D uGreen;
-        uniform sampler2D uGrass;
         uniform float uGrid;
         uniform float uTime;
         uniform sampler2D uSlopes;
@@ -140,17 +138,14 @@ function buildLand() {
         if (all(greaterThan(patchUv, vec2(0.0))) && all(lessThan(patchUv, vec2(1.0)))) {
           diffuseColor.rgb = greenColor.rgb;
         }
-        // Grass blades at three sizes, so the tile never shows. Longer grass
-        // is darker on the map, and gets coarser, deeper blades.
-        float away = 1.0 / gl_FragCoord.w;
-        float isLong = 1.0 - smoothstep(0.17, 0.26, diffuseColor.g);
-        float isSand = smoothstep(0.0, 0.08, diffuseColor.r - diffuseColor.g);
-        float fine = texture2D(uGrass, land * mix(0.95, 0.45, isLong)).r - 0.48;
-        float mid = texture2D(uGrass, land.yx * 0.17).r - 0.48;
-        float broad = texture2D(uGrass, land * 0.043).r - 0.48;
-        float blades = fine * mix(0.75, 1.7, isLong) * (1.0 - smoothstep(12.0, 60.0, away))
-          + mid * mix(0.5, 1.2, isLong) + broad * 0.6;
-        diffuseColor.rgb *= 1.0 + blades * mix(1.0, 0.25, isSand);`
+// Contour lines on the pale ground, one for every yard of height, so
+        // its shape still reads without any texture.
+        float perPixel = max(fwidth(vLand.y), 0.00001);
+        float contour = 1.0 - smoothstep(0.5, 1.5, abs(fract(vLand.y - 0.5) - 0.5) / perPixel);
+        // Lines that would crowd together in the distance fade out.
+        contour *= 1.0 - smoothstep(0.08, 0.25, perPixel);
+        float pale = step(diffuseColor.g, diffuseColor.r) * smoothstep(0.4, 0.5, diffuseColor.b);
+        diffuseColor.rgb *= 1.0 - contour * pale * 0.14;`
       )
       .replace(
         "#include <opaque_fragment>",
@@ -193,22 +188,9 @@ function buildLand() {
         #include <opaque_fragment>`
       );
   };
-  const textures = [material.map!, greenTexture, grass, slopes];
+  const textures = [material.map!, greenTexture, slopes];
   return { geometry, material, textures };
 }
-
-const waterTexture = canvasTexture(256, 256, (context) => {
-  context.fillStyle = "#3b6f92";
-  context.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 90; i++) {
-    context.fillStyle = i % 3 ? "#4a81a566" : "#a8cbdc55";
-    context.beginPath();
-    context.ellipse((i * 97) % 256, (i * 53) % 256, 9 + (i % 9), 1.4, 0, 0, 7);
-    context.fill();
-  }
-});
-waterTexture.wrapS = waterTexture.wrapT = THREE.RepeatWrapping;
-waterTexture.repeat.set(12, 12);
 
 /** Flat ground out to the horizon, with a gap where the hole goes. */
 function farGround() {
@@ -227,12 +209,12 @@ function farGround() {
 function Terrain() {
   const land = useMemo(buildLand, []);
   const water = useMemo(
-    () => new THREE.MeshBasicMaterial({ map: waterTexture }),
+    () => new THREE.MeshBasicMaterial({ color: WATER }),
     []
   );
   const around = useMemo(farGround, []);
   const beyond = useMemo(
-    () => new THREE.MeshLambertMaterial({ color: "#3d6a2c" }),
+    () => new THREE.MeshLambertMaterial({ color: LAND }),
     []
   );
 
@@ -251,7 +233,6 @@ function Terrain() {
       game.putting && (game.phase === "aim" || game.phase === "power");
     gridStrength.value += ((reading ? 1 : 0) - gridStrength.value) * 0.15;
     gridTime.value = clock.elapsedTime;
-    waterTexture.offset.set(clock.elapsedTime * 0.01, clock.elapsedTime * 0.02);
   });
 
   return (

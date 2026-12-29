@@ -11,6 +11,7 @@ import { CLUBS } from "./game/clubs";
 import { LAYOUTS, PLACE } from "./game/holes";
 import { sounds } from "./game/sounds";
 import { paintings } from "./scene/paint";
+import { INK, RED } from "./scene/palette";
 import { targetTag } from "./scene/Props";
 
 const METER_MIN = -15;
@@ -123,13 +124,13 @@ function CourseMap() {
       context.arc(px, py, size, 0, Math.PI * 2);
       context.fillStyle = color;
       context.fill();
-      context.strokeStyle = "#000a";
+      context.strokeStyle = "#fff";
       context.stroke();
     };
     const { shotFrom, aim, reach, ball, cup } = game;
     context.lineWidth = 2;
     if (game.phase !== "flight" && game.phase !== "result") {
-      context.strokeStyle = "#fff";
+      context.strokeStyle = INK;
       context.beginPath();
       context.moveTo(...at(shotFrom.x, shotFrom.z));
       if (game.putting) {
@@ -144,8 +145,8 @@ function CourseMap() {
       }
       context.stroke();
     }
-    dot(cup.x, cup.z, 5, "#e23b2e");
-    dot(ball.pos.x, ball.pos.z, 5, "#fff");
+    dot(cup.x, cup.z, 5, INK);
+    dot(ball.pos.x, ball.pos.z, 5, RED);
   });
   return (
     <canvas
@@ -169,7 +170,7 @@ function WindArrow() {
   });
   return (
     <svg ref={arrow} viewBox="0 0 20 20" width="22" height="22" aria-hidden>
-      <path d="M10 1 17 18 10 14 3 18z" fill="#fff" stroke="#0008" />
+      <path d="M10 1 17 18 10 14 3 18z" fill={INK} />
     </svg>
   );
 }
@@ -209,8 +210,8 @@ function ClubIcon() {
       : "M7 27 28 13c4 4 4 11 1 17H10c-3 0-4-2-3-3z";
   return (
     <svg viewBox="0 0 48 34" width="48" height="34" aria-hidden>
-      <path d="m28 20 16-19" stroke="#e8ecee" strokeWidth="2.5" />
-      <path d={head} fill="#c9d0d4" stroke="#4a5257" />
+      <path d="m28 20 16-19" stroke={INK} strokeWidth="2.5" />
+      <path d={head} fill={INK} />
     </svg>
   );
 }

@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { game } from "../game/Game";
 import { CLUBS } from "../game/clubs";
 import { heightAt } from "../game/course";
+import { INK } from "./palette";
 import { Tube, dome, elbow, profile, wrapLimb } from "./body";
 import { AT, addressPose, fullSwing } from "./swing";
 
@@ -50,35 +51,29 @@ function puttingStroke() {
 const FORWARD = new THREE.Vector3(1, 0, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** Flat color, lit but never shiny. */
 const cloth = (color: string) =>
-  new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
+  new THREE.MeshLambertMaterial({ color });
 
 /** Dressed like Sam: yellow cap, navy T-shirt, grey trousers, gum soles. */
 function makeMaterials() {
   return {
-    skin: new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.6 }),
-    head: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
+    skin: cloth(SKIN),
+    head: new THREE.MeshLambertMaterial({ vertexColors: true }),
     brow: cloth("#5d4030"),
-    shirt: cloth("#25304f"),
-    trousers: cloth("#4a4a5a"),
-    cap: cloth("#e3ea2c"),
-    white: cloth("#f1efe8"),
-    sole: cloth("#b98a4e"),
-    dark: cloth("#1d1a18"),
-    steel: new THREE.MeshStandardMaterial({
-      color: "#d4d9dd",
-      roughness: 0.3,
-      metalness: 0.35,
-    }),
-    graphite: new THREE.MeshStandardMaterial({
-      color: "#23262b",
-      roughness: 0.3,
-    }),
+    shirt: cloth("#2c3a63"),
+    trousers: cloth("#8d92a0"),
+    cap: cloth("#ffd92e"),
+    white: cloth("#ffffff"),
+    sole: cloth("#d9a765"),
+    dark: cloth("#23282c"),
+    steel: cloth("#8b979e"),
+    graphite: cloth(INK),
   };
 }
 
-const SKIN = "#d09a78";
-const STUBBLE = "#a98068";
+const SKIN = "#eab28e";
+const STUBBLE = "#c99478";
 
 /**
  * A head in profile: long skull, narrower jaw, tucked nape. The scalp and jaw

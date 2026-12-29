@@ -1,5 +1,6 @@
 import React from "react";
 import { game } from "./game/Game";
+import { GREEN, INK, RED } from "./scene/palette";
 
 // Drawn around the middle of the ball, in a 120 by 120 box.
 const BALL = 41;
@@ -86,22 +87,17 @@ function BallDial({ disabled }: { disabled: boolean }) {
         }}
       >
         <defs>
-          <radialGradient id="dial-ball" cx="0.62" cy="0.3" r="0.8">
-            <stop offset="0" stopColor="#fff" />
-            <stop offset="0.55" stopColor="#d5dce1" />
-            <stop offset="1" stopColor="#7d8a94" />
-          </radialGradient>
           <clipPath id="dial-clip">
             <circle r={BALL} />
           </clipPath>
         </defs>
-        <circle r="59" fill="#1d2224d9" stroke="#0b0d0e" />
-        <circle r={RING} fill="none" stroke="#ffffff59" />
-        <g fill="none" stroke="#ffffff40" strokeWidth="9">
+        <circle r="59" fill="#fffffff0" />
+        <circle r={RING} fill="none" stroke="#23282c2e" />
+        <g fill="none" stroke="#23282c1f" strokeWidth="9">
           <path d={arc(-MARK_SWING - 6, MARK_SWING + 6)} />
           <path d={arc(90 - MARK_SWING - 6, 90 + MARK_SWING + 6)} />
         </g>
-        <g fill="#fff">
+        <g fill={INK}>
           <rect
             x="-4"
             y={-RING - 3.5}
@@ -120,12 +116,12 @@ function BallDial({ disabled }: { disabled: boolean }) {
           />
         </g>
 
-        <circle r={BALL} fill="url(#dial-ball)" />
+        <circle r={BALL} fill="#edf0ee" />
         <g clipPath="url(#dial-clip)">
           {DIMPLES.map(([cx, cy]) => (
-            <circle key={`${cx} ${cy}`} cx={cx} cy={cy} r="2.7" fill="#5c6b7638" />
+            <circle key={`${cx} ${cy}`} cx={cx} cy={cy} r="2.7" fill="#23282c1a" />
           ))}
-          <g fill="#4fc62f" stroke="#4fc62f" opacity="0.9">
+          <g fill={GREEN} stroke={GREEN}>
             <path
               d={`M0 44Q${middle.join(" ")} ${tip.join(" ")}`}
               fill="none"
@@ -139,7 +135,7 @@ function BallDial({ disabled }: { disabled: boolean }) {
           </g>
         </g>
         <g transform={`translate(${x} ${y})`} fill="none" stroke="#fff">
-          <circle r="11" fill="#1d3b52e6" strokeWidth="2" />
+          <circle r="11" fill={RED} strokeWidth="2" />
           <path d="M-6 0H6M0 -6V6" strokeWidth="1.5" />
         </g>
       </svg>
