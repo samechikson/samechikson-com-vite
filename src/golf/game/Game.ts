@@ -1,7 +1,7 @@
 import { HOLE, heightAt, lineTarget, loadHole, surfaceAt } from "./course";
 import { LAYOUTS } from "./holes";
 import type { Surface } from "./course";
-import { CLUBS, PUTTER, canPunch, punched } from "./clubs";
+import { CLUBS, PUTTER, canPunch, isSandWedge, naturalCurve, punched } from "./clubs";
 import type { Club } from "./clubs";
 import {
   STEP,
@@ -37,6 +37,10 @@ const BEST_KEY =
   LAYOUTS.length === 3 ? "golf-best-round" : `golf-best-round-${LAYOUTS.length}`;
 
 const BEND = 0.4; // tilt of the spin for a full fade or draw, in radians
+// A fade fights the inside-out swing. These are for a full one.
+const FADE_CLEAN = 1.1; // clean contact shrinks to this
+const FADE_QUICKER = 0.35; // extra speed on the way down to the line
+const FADE_HURT = 0.5; // extra damage from a miss
 const MORE_SPIN_CARRY = 0.04; // carry lost, as it climbs instead of going on
 const ROUGH_SPIN = 0.45; // grass between the club and the ball
 
@@ -122,7 +126,10 @@ export class Game {
   best = readBest(); // over a full round
   club = 0;
   punch = false;
-  /** -1 is a full draw, 1 a full fade. The golfer is right-handed. */
+  /**
+   * -1 is a full draw, 1 a full fade, on top of the swing's own slight draw.
+   * The golfer is right-handed.
+   */
   bend = 0;
   /** -1 is as little backspin as possible, 1 as much. */
   spin = 0;
@@ -189,11 +196,33 @@ export class Game {
    * takes over a second to reach the pin however close it is.
    */
   get meterSpeed() {
+    const speed = this.basicSpeed;
+    if (this.phase !== "accuracy") return speed;
+    // Short shots stay slow, so a fade hardly hurries them.
+    return speed * (1 + FADE_QUICKER * this.fading * (speed / METER_SPEED));
+  }
+
+  private get basicSpeed() {
     const pin = (this.pinYards / this.reach) * 100;
     if (this.putting) return Math.min(60, Math.max(20, pin / 1.3));
     if (pin >= 100) return METER_SPEED;
     const seconds = 1.5 - 0.4 * (pin / 100);
     return Math.min(METER_SPEED, Math.max(14, pin / seconds));
+  }
+
+  /** How hard the shot fights the swing: 0 unless it's a fade, 1 for a full one. */
+  private get fading() {
+    return this.putting ? 0 : Math.max(0, this.bend);
+  }
+
+  /** Percent either side of the line that still counts as a clean hit. */
+  get clean() {
+    return CLEAN_CONTACT + (FADE_CLEAN - CLEAN_CONTACT) * this.fading;
+  }
+
+  /** The shape the ball will really take, on the same scale as `bend`. */
+  get shape() {
+    return this.bend + naturalCurve(CLUBS[this.club]) / BEND;
   }
 
   /**
@@ -202,7 +231,7 @@ export class Game {
    */
   get impactAt() {
     if (this.putting) return -7;
-    return -Math.max(6, (14 * this.meterSpeed) / METER_SPEED);
+    return -Math.max(6, (14 * this.basicSpeed) / METER_SPEED);
   }
 
   /** Full-power distance in yards from the current lie. */
@@ -229,7 +258,7 @@ export class Game {
     return {
       launch: (club.launch * Math.PI) / 180,
       spinRate: spinRate(club) * spin,
-      curve: BEND * this.bend,
+      curve: BEND * this.shape,
     };
   }
 
@@ -237,7 +266,7 @@ export class Game {
 
   /**
    * The flight of a full, clean shot on a calm day, drawn on the map. It ends
-   * on the aim line, so a fade or a draw starts off to one side.
+   * on the aim line, so a shot that curves starts off to one side.
    */
   get flight() {
     const { club, punch, bend, spin, lie, aim } = this;
@@ -267,8 +296,7 @@ export class Game {
 
   private liePower(club: number) {
     const lie = this.lie;
-    const wedge = CLUBS[club].carry < 100;
-    return lie === "sand" && wedge ? 0.9 : LIE_POWER[lie];
+    return lie === "sand" && isSandWedge(CLUBS[club]) ? 0.9 : LIE_POWER[lie];
   }
 
   /** Strokes and par so far, over the holes that have been finished. */
@@ -500,9 +528,10 @@ export class Game {
     const { ball } = this;
     // Clicking early leaves the face shut (left), late leaves it open (right).
     const raw = this.error ?? 0;
-    const missed = Math.max(0, Math.abs(raw) - CLEAN_CONTACT) / 12;
+    const missed = Math.max(0, Math.abs(raw) - this.clean) / 12;
     let miss = -Math.sign(raw) * Math.min(1.2, missed) * club.difficulty;
     if (this.power > 100) miss *= 1.5;
+    miss *= 1 + FADE_HURT * this.fading;
     const lie = this.lie;
     if (lie === "rough" || lie === "sand") miss *= 1.25;
 
@@ -531,7 +560,7 @@ export class Game {
     this.lastReport = 0;
     this.lastDry = { ...this.shotFrom };
     this.lastShot =
-      Math.abs(raw) <= CLEAN_CONTACT
+      Math.abs(raw) <= this.clean
         ? "Pure"
         : `${raw > 0 ? "Early" : "Late"}, ${raw > 0 ? "left" : "right"}`;
     if (this.putting) sounds.putt();

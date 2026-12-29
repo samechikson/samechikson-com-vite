@@ -79,7 +79,7 @@ const FIRST: Layout = {
   number: 1,
   par: 4,
   yards: 358,
-  teeClub: "4 Iron", // a lay-up to the corner
+  teeClub: "5 Iron", // a lay-up to the corner
   bounds: { minX: -130, maxX: 110, minD: -44, maxD: 436 },
   map: { minX: -88, maxX: 72, minD: -20, maxD: 395 },
   line: [
@@ -202,7 +202,7 @@ const SECOND: Layout = {
   number: 2,
   par: 4,
   yards: 340,
-  teeClub: "4 Iron", // to the corner, short of the trees beyond it
+  teeClub: "5 Iron", // to the corner, short of the trees beyond it
   bounds: { minX: -76, maxX: 204, minD: -50, maxD: 354 },
   map: { minX: -44, maxX: 164, minD: -16, maxD: 324 },
   green: { x: 113, d: 286, height: 2.6, tiltX: 0.014, tiltD: 0.012 },
@@ -815,7 +815,7 @@ const SIXTH: Layout = {
   number: 6,
   par: 3,
   yards: 200,
-  teeClub: "3 Iron",
+  teeClub: "5 Iron",
   bounds: { minX: -100, maxX: 100, minD: -56, maxD: 264 },
   map: { minX: -52, maxX: 56, minD: -20, maxD: 224 },
   green: { x: 0, d: 192, height: 4.7, tiltX: 0.004, tiltD: 0.006 },
@@ -917,7 +917,7 @@ const SEVENTH: Layout = {
   number: 7,
   par: 4,
   yards: 330,
-  teeClub: "4 Iron", // to the corner
+  teeClub: "5 Iron", // to the corner
   bounds: { minX: -152, maxX: 118, minD: -50, maxD: 410 },
   map: { minX: -108, maxX: 52, minD: -16, maxD: 330 },
   green: { x: -3, d: 298, height: 2, tiltX: -0.008, tiltD: 0.012 },
@@ -1082,7 +1082,7 @@ const EIGHTH: Layout = {
   number: 8,
   par: 3,
   yards: 170,
-  teeClub: "7 Iron",
+  teeClub: "8 Iron",
   bounds: { minX: -110, maxX: 110, minD: -56, maxD: 360 },
   map: { minX: -50, maxX: 62, minD: -20, maxD: 206 },
   green: {
