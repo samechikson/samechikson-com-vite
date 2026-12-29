@@ -249,8 +249,11 @@ function Golfer() {
     const behind = 0.055;
     const x = shotFrom.x - cos * (STANCE + 0.03) - sin * behind;
     const z = shotFrom.z - sin * (STANCE + 0.03) + cos * behind;
-    root.current.position.set(x, heightAt(x, z), z);
-    root.current.rotation.y = -aim;
+    const underfoot = heightAt(x, z);
+    root.current.position.set(x, underfoot, z);
+    // On a side slope the golfer leans with it, so the club still meets the ball.
+    const lean = Math.atan2(heightAt(shotFrom.x, shotFrom.z) - underfoot, STANCE);
+    root.current.rotation.set(0, -aim, lean, "YXZ");
     root.current.visible = !["holed", "done", "title", "loading"].includes(phase);
     if (!root.current.visible) return;
 

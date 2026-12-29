@@ -4,6 +4,7 @@
 import {
   HOLE,
   isMown,
+  isOtherGreen,
   seededRandom,
   surfaceAt,
   trees,
@@ -45,6 +46,7 @@ function paint(
   const lookup = (px: number, py: number): Surface => {
     const x = minX + (px + 0.5) / perYard;
     const d = minD + depth - (py + 0.5) / perYard;
+    if (isOtherGreen(x, d)) return "green";
     const surface = surfaceAt(x, -d);
     return surface === "out" && isMown(x, d) ? "fairway" : surface;
   };
@@ -102,9 +104,13 @@ function paint(
 
 /** The green again at a finer scale, for when the camera is down on it. */
 function paintGreen() {
-  const size = 64;
-  const minX = HOLE.green.x - size / 2;
-  const minD = HOLE.green.d - size / 2;
+  const xs = HOLE.greenEdge.map(([x]) => x);
+  const ds = HOLE.greenEdge.map(([, d]) => d);
+  const [left, right] = [Math.min(...xs), Math.max(...xs)];
+  const [front, back] = [Math.min(...ds), Math.max(...ds)];
+  const size = Math.max(64, right - left + 16, back - front + 16);
+  const minX = (left + right - size) / 2;
+  const minD = (front + back - size) / 2;
   return { minX, minD, size, map: paint(minX, minD, size, size, 16).canvas };
 }
 

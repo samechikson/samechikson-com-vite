@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import React, { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { game } from "../game/Game";
-import { WATER_LEVEL, heightAt } from "../game/course";
+import { HOLE, floorAt, heightAt } from "../game/course";
 import { CUP_RADIUS } from "../game/physics";
 
 const basic = (options: THREE.MeshBasicMaterialParameters) =>
@@ -40,7 +40,7 @@ export function Ball() {
     ball.current.position.set(pos.x, pos.y + radius, pos.z);
     ball.current.scale.setScalar(radius);
     ball.current.visible = mode !== "water" && mode !== "holed";
-    const ground = Math.max(heightAt(pos.x, pos.z), WATER_LEVEL);
+    const ground = floorAt(pos.x, pos.z);
     shadow.current.position.set(pos.x, ground + 0.02, pos.z);
     shadow.current.scale.setScalar(radius * 1.5);
     shadow.current.visible = ball.current.visible;
@@ -179,6 +179,47 @@ export function Flag() {
   );
 }
 
+/** Spots 12 yards apart along the hole's out of bounds line. */
+function stakeSpots() {
+  const spots: [number, number][] = [];
+  const line = HOLE.boundary ?? [];
+  let next = 0; // yards along this stretch to the next stake
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ad] = line[i - 1];
+    const [bx, bd] = line[i];
+    const length = Math.hypot(bx - ax, bd - ad);
+    for (; next < length; next += 12) {
+      const t = next / length;
+      spots.push([ax + (bx - ax) * t, ad + (bd - ad) * t]);
+    }
+    next -= length;
+  }
+  return spots;
+}
+
+/** White stakes, a little bigger than life so they show from the fairway. */
+export function Stakes() {
+  const spots = useMemo(stakeSpots, []);
+  const white = useMemo(
+    () => new THREE.MeshLambertMaterial({ color: "#ffffff" }),
+    []
+  );
+  return (
+    <>
+      {spots.map(([x, d], i) => (
+        <mesh
+          key={i}
+          material={white}
+          position={[x, heightAt(x, -d) + 0.55, -d]}
+          castShadow
+        >
+          <boxGeometry args={[0.16, 1.3, 0.16]} />
+        </mesh>
+      ))}
+    </>
+  );
+}
+
 /**
  * Where a full swing would land, in screen pixels. The scene works it out and
  * the HUD draws a tag there.
@@ -199,7 +240,7 @@ export function Markers() {
     const { shotFrom, aim, reach } = game;
     const x = shotFrom.x + Math.sin(aim) * reach;
     const z = shotFrom.z - Math.cos(aim) * reach;
-    const y = Math.max(heightAt(x, z), WATER_LEVEL);
+    const y = floorAt(x, z);
     targetTag.rise = (y - heightAt(shotFrom.x, shotFrom.z)) * 3;
     camera.updateMatrixWorld();
     point.set(x, y + 1, z).project(camera);

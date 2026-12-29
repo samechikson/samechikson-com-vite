@@ -198,6 +198,7 @@ a {
   margin-right: 16px;
   padding: 0 10px;
   font-size: 15px;
+  white-space: nowrap;
 }
 
 .tag {
@@ -542,6 +543,36 @@ a {
     width: 230px;
   }
 
+  .card {
+    padding: 24px 14px;
+  }
+
+  .scorecard {
+    font-size: 17px;
+  }
+
+  .scorecard th,
+  .scorecard td {
+    min-width: 25px;
+    padding: 5px 3px;
+  }
+
+  .start-on {
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 6px;
+  }
+
+  .start-on span {
+    flex-basis: 100%;
+  }
+
+  .start-on button {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+  }
+
   .bar.right {
     display: none;
   }
@@ -558,8 +589,25 @@ a {
   }
 }
 
+/* Short, wide windows: the sound button sits beside the map instead. */
+@media (max-height: 700px) and (min-width: 761px) {
+  .side {
+    position: relative;
+  }
+
+  .mute {
+    position: absolute;
+    top: 38px;
+    right: 92px;
+  }
+}
+
 /* Phones on their side: one row of controls and no map. */
 @media (max-height: 480px) {
+  .title h1 {
+    font-size: 64px;
+  }
+
   .map {
     display: none;
   }

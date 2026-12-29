@@ -152,6 +152,7 @@ function landHeight(x: number, z: number) {
       green.height +
       green.tiltD * dd +
       green.tiltX * dx +
+      (green.shape?.(dx, dd) ?? 0) +
       0.09 * Math.sin(dx / 4.5) * Math.cos(dd / 5.5);
     h = mix(surface, h, smoothstep(1, 16, off));
   }
@@ -187,6 +188,8 @@ export let trees: Tree[] = [];
 let fairways: Shape[] = [];
 let neighbors: Shape[] = [];
 let greenEdge: Shape;
+let otherGreens: Shape[] = [];
+let outside: Shape | null = null;
 let bunkers: Shape[] = [];
 
 /** Height of the low-poly mesh, so the ball sits on what is drawn. */
@@ -208,6 +211,12 @@ export function heightAt(x: number, z: number) {
     : f + (e - f) * (1 - fu) + (b - f) * (1 - fv);
 }
 
+/** What you'd see looking down: the land, or the water where there's a pond. */
+export function floorAt(x: number, z: number) {
+  const land = heightAt(x, z);
+  return land < WATER_LEVEL && surfaceAt(x, z) === "water" ? WATER_LEVEL : land;
+}
+
 /** Slope of the smooth land, so putts don't kink at triangle edges. */
 export function slopeAt(x: number, z: number) {
   const e = 0.4;
@@ -227,10 +236,12 @@ export function surfaceAt(x: number, z: number): Surface {
   }
   const green = edgeDistance(greenEdge, x, d, 3);
   if (green < 0) return "green";
+  if (outside && inside(outside, x, d)) return "out";
   if (bunkers.some((bunker) => inside(bunker, x, d))) return "sand";
   if (green < 2) return "fringe";
   if (Math.abs(x) < 4.5 && Math.abs(d) < 5.5) return "tee";
   if (fairways.some((fairway) => inside(fairway, x, d))) return "fairway";
+  if (isOtherGreen(x, d)) return "fairway";
   if (lineDistance(x, d) > OUT_OF_BOUNDS) return "out";
   return neighbors.some((other) => inside(other, x, d)) ? "fairway" : "rough";
 }
@@ -238,6 +249,11 @@ export function surfaceAt(x: number, z: number): Surface {
 /** For painting: the holes next door stay mown even where they're out. */
 export function isMown(x: number, d: number) {
   return neighbors.some((other) => inside(other, x, d));
+}
+
+/** For painting: another hole's green looks like one, but plays as fairway. */
+export function isOtherGreen(x: number, d: number) {
+  return otherGreens.some((other) => inside(other, x, d));
 }
 
 export type Tree = {
@@ -295,6 +311,18 @@ export function loadHole(index: number) {
   neighbors = HOLE.neighbors.map((corners) => outline(corners));
   bunkers = HOLE.bunkers.map((corners) => outline(corners));
   greenEdge = outline(HOLE.greenEdge);
+  otherGreens = (HOLE.otherGreens ?? []).map((corners) => outline(corners));
+  const { boundary } = HOLE;
+  outside = boundary
+    ? outline(
+        [
+          ...boundary,
+          [bounds.maxX, boundary[boundary.length - 1][1]],
+          [bounds.maxX, boundary[0][1]],
+        ],
+        0
+      )
+    : null;
 
   COLS = (bounds.maxX - bounds.minX) / CELL;
   ROWS = (bounds.maxD - bounds.minD) / CELL;
