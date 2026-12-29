@@ -589,6 +589,10 @@ a {
 
 /* Phones on their side: one row of controls and no map. */
 @media (max-height: 480px) {
+  .title h1 {
+    font-size: 64px;
+  }
+
   .map {
     display: none;
   }
