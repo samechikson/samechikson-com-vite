@@ -2,7 +2,7 @@
 // and the HUD uses the same canvas as its course map.
 
 import { HOLE, WATER_LEVEL, heightAt, outlines, trees } from "../game/course";
-import type { Point } from "../game/holes";
+import type { Point } from "../game/layout";
 import * as color from "./palette";
 
 type Brush = CanvasRenderingContext2D;
@@ -101,7 +101,7 @@ function paint(
     -minX * perYard,
     (minD + depth) * perYard
   );
-  const { fairways, neighbors, otherGreens, greenEdge, bunkers, outside } =
+  const { fairways, neighbors, otherGreens, greenEdge, bunkers, lakes, outside } =
     outlines();
 
   brush.fillStyle = color.LAND;
@@ -156,6 +156,8 @@ function paint(
     }
     fill(brush, [{ points: shore }], color.WATER);
   }
+
+  fill(brush, lakes.map(({ shape }) => shape), color.WATER);
 
   treeShadows(brush);
   return canvas;

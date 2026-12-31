@@ -247,6 +247,8 @@ a {
   gap: 12px;
   padding: 26px 44px;
   max-width: calc(100% - 24px);
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
   background: var(--white);
   border-radius: 20px;
   text-align: center;
@@ -301,14 +303,18 @@ a {
 }
 
 .start-on {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(9, 46px);
+  gap: 6px;
+}
+
+.start-on span {
+  grid-column: 1 / -1;
 }
 
 .start-on button {
-  min-width: 46px;
-  min-height: 46px;
+  min-height: 44px;
+  padding: 0;
 }
 
 .controls {
@@ -556,19 +562,13 @@ a {
   }
 
   .start-on {
-    flex-wrap: wrap;
+    grid-template-columns: repeat(9, 1fr);
     width: 100%;
-    gap: 6px;
-  }
-
-  .start-on span {
-    flex-basis: 100%;
+    gap: 5px;
   }
 
   .start-on button {
-    flex: 1;
     min-width: 0;
-    padding: 0;
   }
 
   .bar.right {
@@ -604,6 +604,34 @@ a {
 @media (max-height: 480px) {
   .title h1 {
     font-size: 64px;
+  }
+
+  .start-on {
+    grid-template-columns: repeat(18, 1fr);
+    width: 100%;
+  }
+
+  .start-on button {
+    min-width: 0;
+    min-height: 40px;
+  }
+
+  .card {
+    gap: 6px;
+    padding: 10px 20px;
+  }
+
+  .card h2 {
+    font-size: 30px;
+  }
+
+  .scorecard {
+    font-size: 15px;
+  }
+
+  .scorecard th,
+  .scorecard td {
+    padding: 1px 6px;
   }
 
   .map {

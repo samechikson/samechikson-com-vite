@@ -388,34 +388,48 @@ const sum = (numbers: number[]) => numbers.reduce((a, b) => a + b, 0);
 
 function Scorecard() {
   const { strokes, par } = game.total;
+  const nines = [
+    { label: "Out", start: 0 },
+    { label: "In", start: 9 },
+  ];
   return (
-    <table className="scorecard">
-      <tbody>
-        <tr>
-          <th scope="row">Hole</th>
-          {LAYOUTS.map((hole) => (
-            <td key={hole.number}>{hole.number}</td>
-          ))}
-          <td>Total</td>
-        </tr>
-        <tr>
-          <th scope="row">Par</th>
-          {LAYOUTS.map((hole) => (
-            <td key={hole.number}>{hole.par}</td>
-          ))}
-          <td>{sum(LAYOUTS.map((hole) => hole.par))}</td>
-        </tr>
-        <tr className="scores">
-          <th scope="row">Score</th>
-          {game.scores.map((score, i) => (
-            <td key={i}>{score ?? "–"}</td>
-          ))}
-          <td>
-            {strokes} ({toPar(strokes, par)})
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <>
+      {nines.map(({ label, start }) => {
+        const holes = LAYOUTS.slice(start, start + 9);
+        const scores = game.scores.slice(start, start + 9);
+        const played = scores.filter((score) => score !== null);
+        return (
+          <table className="scorecard" key={label}>
+            <tbody>
+              <tr>
+                <th scope="row">Hole</th>
+                {holes.map((hole) => (
+                  <td key={hole.number}>{hole.number}</td>
+                ))}
+                <td>{label}</td>
+              </tr>
+              <tr>
+                <th scope="row">Par</th>
+                {holes.map((hole) => (
+                  <td key={hole.number}>{hole.par}</td>
+                ))}
+                <td>{sum(holes.map((hole) => hole.par))}</td>
+              </tr>
+              <tr className="scores">
+                <th scope="row">Score</th>
+                {scores.map((score, i) => (
+                  <td key={i}>{score ?? "–"}</td>
+                ))}
+                <td>{played.length > 0 ? sum(played as number[]) : "–"}</td>
+              </tr>
+            </tbody>
+          </table>
+        );
+      })}
+      <p>
+        Total {strokes} ({toPar(strokes, par)})
+      </p>
+    </>
   );
 }
 
@@ -432,9 +446,9 @@ function Hud() {
           ◀ samechikson.com
         </a>
         <h1>
-          Nine Hole
+          Eighteen
           <br />
-          Golf
+          Hole Golf
         </h1>
         <div className="title-foot">
           <button className="swing" onClick={() => game.press()}>
@@ -453,11 +467,11 @@ function Hud() {
           </p>
           <div className="start-on">
             <span>Or start on</span>
-            {LAYOUTS.slice(1).map((hole, i) => (
+            {LAYOUTS.map((hole, i) => (
               <button
                 key={hole.number}
                 aria-label={`Start on hole ${hole.number}`}
-                onClick={() => game.newRound(i + 1)}
+                onClick={() => game.newRound(i)}
               >
                 {hole.number}
               </button>
@@ -466,9 +480,9 @@ function Hud() {
           <p className="keys">Keys: space to swing, arrows to aim and change club, S to shape it, B for spin, P to punch</p>
           {game.best && <p>Your best round: {game.best}</p>}
           <p className="credit">
-            Elevation:{" "}
+            Elevation and trees:{" "}
             <a href="https://geodata.wallonie.be/id/a004e570-99d6-4fe5-b83d-49b774409278">
-              Relief de la Wallonie, MNT 2021-2022
+              Relief de la Wallonie 2021-2022
             </a>
             , © Service public de Wallonie (SPW),{" "}
             <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>

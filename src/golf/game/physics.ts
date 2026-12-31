@@ -1,7 +1,7 @@
 // Ball flight, bounce and roll. No three.js in here, so it can be run and
 // tuned on its own. Units are yards and seconds.
 
-import { floorAt, heightAt, slopeAt, surfaceAt, trees, WATER_LEVEL } from "./course";
+import { floorAt, heightAt, slopeAt, surfaceAt, trees } from "./course";
 import type { Surface } from "./course";
 
 export type Vec = { x: number; y: number; z: number };
@@ -130,7 +130,7 @@ function land(ball: Ball) {
   const surface = surfaceAt(pos.x, pos.z);
   if (surface === "water") {
     ball.mode = "water";
-    pos.y = WATER_LEVEL;
+    pos.y = floorAt(pos.x, pos.z);
     return;
   }
   const ground = GROUND[surface];
