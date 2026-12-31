@@ -10,6 +10,7 @@ import {
   WATER_LEVEL,
   greenRange,
   heights,
+  outlines,
   slopeAt,
   surfaceAt,
 } from "../game/course";
@@ -212,6 +213,15 @@ function Terrain() {
     () => new THREE.MeshBasicMaterial({ color: WATER }),
     []
   );
+  const lakes = useMemo(
+    () =>
+      outlines().lakes.map(({ shape, level }) => {
+        const shore = shape.points.map(([x, d]) => new THREE.Vector2(x, d));
+        const surface = new THREE.ShapeGeometry(new THREE.Shape(shore));
+        return surface.rotateX(-Math.PI / 2).translate(0, level, 0);
+      }),
+    []
+  );
   const around = useMemo(farGround, []);
   const beyond = useMemo(
     () => new THREE.MeshLambertMaterial({ color: LAND }),
@@ -221,11 +231,12 @@ function Terrain() {
   useEffect(
     () => () => {
       around.dispose();
+      lakes.forEach((lake) => lake.dispose());
       land.geometry.dispose();
       land.material.dispose();
       land.textures.forEach((texture) => texture.dispose());
     },
-    [around, land]
+    [around, lakes, land]
   );
 
   useFrame(({ clock }) => {
@@ -252,6 +263,9 @@ function Terrain() {
             ]}
           />
         </mesh>
+      ))}
+      {lakes.map((lake, i) => (
+        <mesh key={i} geometry={lake} material={water} />
       ))}
       <mesh
         geometry={around}

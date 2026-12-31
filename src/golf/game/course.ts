@@ -1,8 +1,9 @@
 // The hole being played: its land, surfaces and trees, worked out from a layout
 // in holes.ts. The exports marked `let` change when loadHole() runs.
 
-import { LAYOUTS, smoothstep } from "./holes";
-import type { Ellipse, Layout, Point } from "./holes";
+import { LAYOUTS } from "./holes";
+import { smoothstep } from "./layout";
+import type { Ellipse, Layout, Point } from "./layout";
 
 export type Surface =
   | "tee"
@@ -159,6 +160,13 @@ function landHeight(x: number, z: number) {
     h = mix(-5, h, smoothstep(0.75, 1.3, ellipseDistance(pond, x, d)));
   }
 
+  // Steep banks, so the water's edge is the shoreline as traced.
+  for (const { shape, level } of lakes) {
+    const edge = edgeDistance(shape, x, d, 4);
+    if (edge < 0) h = level - 0.4 - 1.6 * smoothstep(0, 4, -edge);
+    else if (edge < 4) h = mix(Math.max(h, level + 0.15), h, edge / 4);
+  }
+
   // Settle to level at the edge of the map, where the backdrop takes over.
   const border = Math.min(
     x - bounds.minX,
@@ -184,6 +192,7 @@ let greenEdge: Shape;
 let otherGreens: Shape[] = [];
 let outside: Shape | null = null;
 let bunkers: Shape[] = [];
+let lakes: { shape: Shape; level: number }[] = [];
 
 /** Height of the low-poly mesh, so the ball sits on what is drawn. */
 export function heightAt(x: number, z: number) {
@@ -206,6 +215,8 @@ export function heightAt(x: number, z: number) {
 
 /** What you'd see looking down: the land, or the water where there's a pond. */
 export function floorAt(x: number, z: number) {
+  const lake = lakes.find(({ shape }) => inside(shape, x, -z));
+  if (lake) return lake.level;
   const land = heightAt(x, z);
   return land < WATER_LEVEL && surfaceAt(x, z) === "water" ? WATER_LEVEL : land;
 }
@@ -227,6 +238,7 @@ export function surfaceAt(x: number, z: number): Surface {
   ) {
     return "water";
   }
+  if (lakes.some(({ shape }) => inside(shape, x, d))) return "water";
   const green = edgeDistance(greenEdge, x, d, 3);
   if (green < 0) return "green";
   if (outside && inside(outside, x, d)) return "out";
@@ -246,6 +258,7 @@ export const outlines = () => ({
   otherGreens,
   greenEdge,
   bunkers,
+  lakes,
   outside,
 });
 
@@ -308,6 +321,10 @@ export function loadHole(index: number) {
   fairways = HOLE.fairways.map((corners) => outline(corners));
   neighbors = HOLE.neighbors.map((corners) => outline(corners));
   bunkers = HOLE.bunkers.map((corners) => outline(corners));
+  lakes = (HOLE.lakes ?? []).map(({ edge, level }) => ({
+    shape: outline(edge),
+    level,
+  }));
   greenEdge = outline(HOLE.greenEdge);
   otherGreens = (HOLE.otherGreens ?? []).map((corners) => outline(corners));
   const { boundary } = HOLE;
