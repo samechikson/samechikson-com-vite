@@ -4,7 +4,8 @@
 // Zero is near the hole's lowest point, or just above its pond if it has one.
 //
 // Source: Service public de Wallonie (SPW), Relief de la Wallonie, MNT
-// 2021-2022, a laser survey with a height every 50 cm. Each layout was placed by
+// 2021-2022, a laser survey with a height every 50 cm. CC BY 4.0, resampled and
+// rounded here. The title screen carries the credit, so keep it there. Each layout was placed by
 // matching the photo it was traced from to SPW's 2023 aerial photo. The far left
 // of the 3rd is over the border in Flanders, which the survey leaves out, so its
 // edge is carried on level there.

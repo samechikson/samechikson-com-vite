@@ -119,6 +119,15 @@ a {
   padding-left: 22px;
 }
 
+.title-foot .credit {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.title-foot .credit a {
+  color: inherit;
+}
+
 /* In play */
 .hud {
   position: fixed;

@@ -465,6 +465,15 @@ function Hud() {
           </div>
           <p className="keys">Keys: space to swing, arrows to aim and change club, S to shape it, B for spin, P to punch</p>
           {game.best && <p>Your best round: {game.best}</p>}
+          <p className="credit">
+            Elevation:{" "}
+            <a href="https://geodata.wallonie.be/id/a004e570-99d6-4fe5-b83d-49b774409278">
+              Relief de la Wallonie, MNT 2021-2022
+            </a>
+            , © Service public de Wallonie (SPW),{" "}
+            <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+            , adapted
+          </p>
         </div>
       </main>
     );
