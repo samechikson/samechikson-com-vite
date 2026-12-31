@@ -21,6 +21,7 @@ export type Phase =
   | "aim"
   | "power" // meter climbing, waiting for click two
   | "accuracy" // meter falling, waiting for click three
+  | "tap" // a putt too short to miss, played for you
   | "flight"
   | "result"
   | "holed" // in, with another hole to play
@@ -32,6 +33,10 @@ const MAX_POWER = 110;
 const CLEAN_CONTACT = 1.6; // percent either side of the line
 const PUTT_SCALES = [5, 10, 20, 40, 70, 120]; // feet
 const PUTT_PAST = 0.35; // yards, so a putt hit the pin's distance gets there
+const TAP_IN = 2 / 3; // yards, 2 feet: inside this the ball is tapped in
+const TAP_SPEED = 1.2; // yards per second, slow enough to always drop
+const TAP_POWER = 14; // how far back the putter goes
+const TAP_TIME = 0.9; // seconds from settling over the ball to hitting it
 // A best score only counts against rounds of the same length.
 const BEST_KEY =
   LAYOUTS.length === 3 ? "golf-best-round" : `golf-best-round-${LAYOUTS.length}`;
@@ -145,6 +150,7 @@ export class Game {
   lastShot = "";
   phaseTime = 0;
   sinceHit = 0;
+  private tapping = false;
   shotFrom = { x: 0, z: 0 };
   trail: Vec[] = [];
 
@@ -368,6 +374,7 @@ export class Game {
     this.punch = false;
     this.bend = 0;
     this.spin = 0;
+    this.tapping = false;
 
     if (lie === "green" || (lie === "fringe" && pin < 14)) {
       this.club = PUTTER;
@@ -383,7 +390,18 @@ export class Game {
     }
     this.pickPuttScale();
     this.aim = this.suggestedAim;
+    if (this.putting && pin <= TAP_IN) {
+      this.tapping = true;
+      this.power = TAP_POWER;
+      this.lastShot = "Tap-in";
+      this.setPhase("tap");
+    }
     this.changed();
+  }
+
+  /** How far through the backstroke and strike of a tap-in, 0 to 1. */
+  get tapProgress() {
+    return Math.min(1, this.phaseTime / TAP_TIME);
   }
 
   /** At the pin if the club gets there, otherwise along the line of play. */
@@ -514,6 +532,9 @@ export class Game {
           this.hit();
         }
         break;
+      case "tap":
+        if (this.phaseTime >= TAP_TIME) this.tapIn();
+        break;
       case "flight":
         this.fly(dt);
         break;
@@ -521,6 +542,24 @@ export class Game {
         if (this.phaseTime > 2.4) this.setUpShot();
         break;
     }
+  }
+
+  private tapIn() {
+    const { ball } = this;
+    ball.mode = "roll";
+    ball.spin = 0;
+    ball.time = 0;
+    this.rollAtCup();
+    this.startFlight();
+  }
+
+  /** Keeps a tap-in on line, so no slope can make it miss. */
+  private rollAtCup() {
+    const { ball, cup } = this;
+    const x = cup.x - ball.pos.x;
+    const z = cup.z - ball.pos.z;
+    const speed = TAP_SPEED / (Math.hypot(x, z) || 1);
+    ball.vel = { x: x * speed, y: 0, z: z * speed };
   }
 
   private hit() {
@@ -555,14 +594,19 @@ export class Game {
       strike(ball, shot, speed, direction);
     }
 
-    this.strokes++;
-    this.leftover = 0;
-    this.lastReport = 0;
-    this.lastDry = { ...this.shotFrom };
     this.lastShot =
       Math.abs(raw) <= this.clean
         ? "Pure"
         : `${raw > 0 ? "Early" : "Late"}, ${raw > 0 ? "left" : "right"}`;
+    this.startFlight();
+  }
+
+  /** Counts the stroke and lets the ball go. */
+  private startFlight() {
+    this.strokes++;
+    this.leftover = 0;
+    this.lastReport = 0;
+    this.lastDry = { ...this.shotFrom };
     if (this.putting) sounds.putt();
     else sounds.hit(this.power / 100);
     this.sinceHit = 0;
@@ -580,6 +624,7 @@ export class Game {
       this.leftover -= STEP;
       const bounces = ball.bounces;
       const treesHit = ball.treesHit.length;
+      if (this.tapping) this.rollAtCup();
       stepBall(ball, this.wind, this.cup);
       if (ball.treesHit.length > treesHit) sounds.leaves();
       if (ball.bounces > bounces && ball.bounces < 4) sounds.bounce();

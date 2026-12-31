@@ -34,7 +34,7 @@ function CameraRig() {
       view.updateProjectionMatrix();
     }
 
-    let cut = s.phase !== phase && (phase === "aim" || phase === "title");
+    let cut = s.phase !== phase && ["aim", "tap", "title"].includes(phase);
     s.phase = phase;
     if (cut) s.chasing = false;
 
@@ -55,7 +55,10 @@ function CameraRig() {
 
     let ease = 1 - Math.exp(-delta * 6);
     const swinging =
-      phase === "aim" || phase === "power" || phase === "accuracy";
+      phase === "aim" ||
+      phase === "tap" ||
+      phase === "power" ||
+      phase === "accuracy";
     const watching = phase === "flight" && phaseTime < WATCH_TIME;
 
     if (phase === "title") {

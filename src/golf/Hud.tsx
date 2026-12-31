@@ -508,7 +508,8 @@ function Hud() {
     : game.putting
         ? `${Math.max(1, Math.round(game.pinYards * 3))} ft`
         : `${Math.round(game.pinYards)} yds`;
-  const shot = phase === "aim" ? game.strokes + 1 : Math.max(1, game.strokes);
+  const waiting = phase === "aim" || phase === "tap";
+  const shot = waiting ? game.strokes + 1 : Math.max(1, game.strokes);
 
   return (
     <div className="hud">
@@ -545,9 +546,9 @@ function Hud() {
 
       <TargetTag />
 
-      {(phase === "flight" || phase === "result") && (
+      {(phase === "tap" || phase === "flight" || phase === "result") && (
         <div className="caption" role="status">
-          {phase === "flight" ? game.lastShot : game.message}
+          {phase === "result" ? game.message : game.lastShot}
         </div>
       )}
 
