@@ -46,7 +46,6 @@ function Meter() {
     fill.current.style.right = `${100 - parseFloat(meterLeft(0))}%`;
   });
 
-  const pin = (game.pinYards / game.reach) * 100;
   const unit = game.putting ? "ft" : "";
   const full = game.putting ? game.puttScale : game.reach;
   return (
@@ -76,9 +75,6 @@ function Meter() {
           }}
         />
         <div className="meter-contact" style={{ left: meterLeft(0) }} />
-        {pin <= 110 && (
-          <div className="meter-pin" style={{ left: meterLeft(pin) }} />
-        )}
         {game.power > 0 && (
           <div
             className="meter-locked"

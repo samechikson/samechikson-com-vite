@@ -31,7 +31,7 @@ const METER_SPEED = 92; // percent per second
 const MAX_POWER = 110;
 const CLEAN_CONTACT = 1.6; // percent either side of the line
 const PUTT_SCALES = [5, 10, 20, 40, 70, 120]; // feet
-const PUTT_PAST = 0.35; // yards, so a putt hit to the pin mark gets there
+const PUTT_PAST = 0.35; // yards, so a putt hit the pin's distance gets there
 // A best score only counts against rounds of the same length.
 const BEST_KEY =
   LAYOUTS.length === 3 ? "golf-best-round" : `golf-best-round-${LAYOUTS.length}`;
