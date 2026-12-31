@@ -486,22 +486,6 @@ a {
   border-radius: 2px;
 }
 
-/* A little flag at the distance to the pin. */
-.meter-pin {
-  width: 2px;
-  background: var(--ink);
-}
-
-.meter-pin::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 2px;
-  border: solid transparent;
-  border-width: 5px 0 5px 9px;
-  border-left-color: var(--red);
-}
-
 @media (max-width: 1000px) {
   .controls {
     grid-template-columns: 1fr auto;
