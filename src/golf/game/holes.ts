@@ -5,8 +5,10 @@
 //
 // These are the front nine at Golf 7 Fontaines in Belgium, traced from satellite
 // images and scaled to their real lengths. The images have no heights in them.
-// The big slopes on the 3rd to the 9th are as Sam describes them, and the rest
-// are guesses.
+// The 5th sits on surveyed ground. The big slopes on the other holes from the
+// 3rd to the 9th are as Sam describes them, and the rest are guesses.
+
+import { FIFTH_HEIGHTS } from "./fifthHeights";
 
 export type Point = [number, number];
 export type Ellipse = {
@@ -72,6 +74,45 @@ export const smoothstep = (a: number, b: number, v: number) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+
+/**
+ * Land from surveyed heights: one every `step` yards, starting at the back left
+ * corner of the bounds. A cubic B-spline between them keeps the slopes smooth.
+ */
+function surveyed(data: string, bounds: Extent, step: number) {
+  const grid = data
+    .trim()
+    .split("\n")
+    .map((row) => {
+      let height = 0;
+      return row.split(" ").map((change) => (height += Number(change)) / 100);
+    });
+  const lastRow = grid.length - 1;
+  const lastCol = grid[0].length - 1;
+  const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v));
+  const weights = (t: number) => [
+    (1 - t) ** 3 / 6,
+    (3 * t ** 3 - 6 * t ** 2 + 4) / 6,
+    (-3 * t ** 3 + 3 * t ** 2 + 3 * t + 1) / 6,
+    t ** 3 / 6,
+  ];
+  return (x: number, d: number) => {
+    const u = clamp((x - bounds.minX) / step, lastCol);
+    const v = clamp((d - bounds.minD) / step, lastRow);
+    const c = Math.floor(u);
+    const r = Math.floor(v);
+    const across = weights(u - c);
+    const up = weights(v - r);
+    let h = 0;
+    for (let j = 0; j < 4; j++) {
+      const row = grid[clamp(r + j - 1, lastRow)];
+      for (let i = 0; i < 4; i++) {
+        h += up[j] * across[i] * row[clamp(c + i - 1, lastCol)];
+      }
+    }
+    return h;
+  };
+}
 
 export const PLACE = "Golf 7 Fontaines, Belgium";
 
@@ -662,17 +703,16 @@ const FOURTH: Layout = {
   },
 };
 
-/** How far the 5th fairway sits below its tee, in yards. */
-const FIFTH_DROP = 50 / 3;
+const FIFTH_BOUNDS = { minX: -110, maxX: 110, minD: -60, maxD: 690 };
 
 const FIFTH: Layout = {
   number: 5,
   par: 5,
   yards: 550,
   teeClub: "Driver",
-  bounds: { minX: -110, maxX: 110, minD: -60, maxD: 690 },
+  bounds: FIFTH_BOUNDS,
   map: { minX: -64, maxX: 64, minD: -16, maxD: 574 },
-  green: { x: -2, d: 540, height: 8.6, tiltX: -0.012, tiltD: 0.014 },
+  green: { x: -2, d: 540, height: 22.3, tiltX: -0.012, tiltD: 0.014 },
   pins: [
     [0, 0], [-4, 8], [3, -8], [2, 7],
   ],
@@ -787,28 +827,9 @@ const FIFTH: Layout = {
   ],
   treeHeight: [19, 27],
   clearance: 9,
-  teeHeight: 2.3 + FIFTH_DROP,
-  // Off a high tee into a shallow valley, then up 20 feet in the last 20 yards
-  // to a green on a shelf: a bank above it on the left, a steep drop right.
-  // Past the green it's open ground to the 7th green.
-  land: (x, d) => {
-    const middle = -22 + 18 * smoothstep(210, 340, d) + 6 * smoothstep(430, 480, d);
-    const off = x - middle;
-    const valley =
-      5.5 * smoothstep(12, 60, Math.abs(off)) * smoothstep(40, 170, d);
-    const shelf = smoothstep(498, 526, d);
-    const bank =
-      (5 * smoothstep(-10, -32, x) - 6.2 * smoothstep(7, 19, x)) *
-      (1 - smoothstep(565, 600, d));
-    return (
-      2 +
-      // already falling at the tee, so the valley is in view from there
-      FIFTH_DROP * (1.27 * (1 - smoothstep(-70, 165, d))) +
-      valley * (1 - shelf * 0.8) +
-      shelf * (6.6 + bank) +
-      0.25 * Math.sin(x / 29 + 1) * Math.cos(d / 37)
-    );
-  },
+  // level with the first of the real tee boxes, which step up the valley floor
+  teeHeight: 9,
+  land: surveyed(FIFTH_HEIGHTS, FIFTH_BOUNDS, 4),
 };
 
 const SIXTH: Layout = {
