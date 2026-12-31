@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import React, { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { game } from "../game/Game";
-import { CLUBS } from "../game/clubs";
+import { CLUBS, isWood } from "../game/clubs";
 import { heightAt } from "../game/course";
 import { INK } from "./palette";
 import { Tube, dome, elbow, profile, wrapLimb } from "./body";
@@ -416,11 +416,11 @@ function Golfer() {
       profile([0.066, 0.096, 0.106, 0.096, 0.066], t)
     );
 
-    const name = CLUBS[game.club].name;
+    const inHand = CLUBS[game.club];
     putter.current.visible = game.putting;
-    wood.current.visible = name === "Driver" || name === "3 Wood";
+    wood.current.visible = isWood(inHand);
     iron.current.visible = !game.putting && !wood.current.visible;
-    wood.current.scale.setScalar(name === "Driver" ? 1 : 0.78);
+    wood.current.scale.setScalar(inHand.name === "Driver" ? 1 : inHand.name === "3 Wood" ? 0.78 : 0.66);
   });
 
   const part = (

@@ -27,13 +27,13 @@ function settle(value: number) {
 const unsettle = (value: number) =>
   Math.sign(value) * (value ? 0.12 + Math.abs(value) * 0.88 : 0);
 
-function describe(bend: number, spin: number) {
-  const shape = bend > 0 ? "fade" : "draw";
-  const size = Math.abs(bend) < 0.5 ? `slight ${shape}` : shape;
-  const words = [];
-  if (bend) words.push(size);
-  if (spin) words.push(spin > 0 ? "more spin" : "less spin");
-  const text = words.join(", ") || "straight";
+/** `shape` is how the ball will curve, `bend` how much of that was asked for. */
+function describe(shape: number, bend: number, spin: number) {
+  const name = shape > 0 ? "fade" : "draw";
+  let text = Math.abs(shape) < 0.5 ? `slight ${name}` : name;
+  if (Math.abs(shape) <= 0.05) text = "straight";
+  if (!bend) text = "natural draw";
+  if (spin) text += spin > 0 ? ", more spin" : ", less spin";
   return text[0].toUpperCase() + text.slice(1);
 }
 
@@ -47,10 +47,10 @@ function arc(from: number, to: number) {
 
 /**
  * The ball as the golfer sees it. Drag the target sideways to bend the shot
- * that way, down for more backspin and up for less.
+ * that way from the swing's natural draw, down for more backspin and up for less.
  */
 function BallDial({ disabled }: { disabled: boolean }) {
-  const { bend, spin } = game;
+  const { bend, spin, shape } = game;
   const x = unsettle(bend) * REACH;
   const y = unsettle(spin) * REACH;
 
@@ -64,11 +64,11 @@ function BallDial({ disabled }: { disabled: boolean }) {
   };
 
   // The arrow leaves on the other side and bends back, like the ball will.
-  const middle = [-bend * 24, 2];
-  const tip = [bend * 13, -22];
+  const middle = [-shape * 24, 2];
+  const tip = [shape * 13, -22];
   const turn =
     (Math.atan2(tip[0] - middle[0], middle[1] - tip[1]) * 180) / Math.PI;
-  const text = describe(bend, spin);
+  const text = describe(shape, bend, spin);
 
   return (
     <>

@@ -7,7 +7,7 @@ import React, {
 import BallDial from "./BallDial";
 import { game, toPar } from "./game/Game";
 import { HOLE } from "./game/course";
-import { CLUBS } from "./game/clubs";
+import { CLUBS, isWood } from "./game/clubs";
 import { LAYOUTS, PLACE } from "./game/holes";
 import { sounds } from "./game/sounds";
 import { paintings } from "./scene/paint";
@@ -68,6 +68,13 @@ function Meter() {
         {[100, 75, 50, 25].map((percent) => (
           <i key={percent} style={{ left: meterLeft(percent) }} />
         ))}
+        <div
+          className="meter-clean"
+          style={{
+            left: meterLeft(game.clean),
+            right: `${100 - parseFloat(meterLeft(-game.clean))}%`,
+          }}
+        />
         <div className="meter-contact" style={{ left: meterLeft(0) }} />
         {pin <= 110 && (
           <div className="meter-pin" style={{ left: meterLeft(pin) }} />
@@ -202,10 +209,9 @@ function ordinal(n: number) {
 
 /** A small picture of the kind of club in hand. */
 function ClubIcon() {
-  const name = CLUBS[game.club].name;
   const head = game.putting
     ? "M8 25h22v5H8z"
-    : name === "Driver" || name === "3 Wood"
+    : isWood(CLUBS[game.club])
       ? "M6 28c0-8 8-11 15-10 7 1 10 5 10 10z"
       : "M7 27 28 13c4 4 4 11 1 17H10c-3 0-4-2-3-3z";
   return (

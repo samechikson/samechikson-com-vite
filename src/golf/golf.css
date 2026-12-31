@@ -453,6 +453,10 @@ a {
   background: #7dcf9a;
 }
 
+.meter-clean {
+  background: #ffb9ae;
+}
+
 .meter-contact {
   width: 4px;
   margin-left: -2px;
