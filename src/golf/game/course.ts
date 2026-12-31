@@ -146,14 +146,7 @@ function landHeight(x: number, z: number) {
 
   const off = edgeDistance(greenEdge, x, d, 16);
   if (off < 16) {
-    const dx = x - green.x;
-    const dd = d - green.d;
-    const surface =
-      green.height +
-      green.tiltD * dd +
-      green.tiltX * dx +
-      (green.shape?.(dx, dd) ?? 0) +
-      0.09 * Math.sin(dx / 4.5) * Math.cos(dd / 5.5);
+    const surface = green.height + green.slope * (HOLE.land(x, d) - green.height);
     h = mix(surface, h, smoothstep(1, 16, off));
   }
 

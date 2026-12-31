@@ -5,8 +5,9 @@
 //
 // These are the front nine at Golf 7 Fontaines in Belgium, traced from satellite
 // images and scaled to their real lengths. The images have no heights in them.
-// The big slopes on the 3rd to the 9th are as Sam describes them, and the rest
-// are guesses.
+// The ground, greens included, comes from a laser survey: see elevation.ts.
+
+import { ELEVATION, STEP } from "./elevation";
 
 export type Point = [number, number];
 export type Ellipse = {
@@ -35,15 +36,16 @@ export type Layout = {
   neighbors: Point[][];
   /** The greens of other holes. They play as fairway. */
   otherGreens?: Point[][];
-  /** The middle of the green, its height, and how it tilts. */
+  /** The middle of the green. */
   green: {
     x: number;
     d: number;
     height: number;
-    tiltX: number;
-    tiltD: number;
-    /** Added to the height, for dips and tiers. Measured from the middle. */
-    shape?: (dx: number, dd: number) => number;
+    /**
+     * How much of its surveyed slope to keep. Real greens are steeper than a
+     * ball in this game can stop on.
+     */
+    slope: number;
   };
   greenEdge: Point[];
   /** Offsets from the middle of the green. One is picked each round. */
@@ -72,6 +74,45 @@ export const smoothstep = (a: number, b: number, v: number) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+
+/**
+ * A hole's real ground, from the surveyed heights in elevation.ts. A cubic
+ * B-spline between them keeps the slopes smooth.
+ */
+function surveyed(hole: number, bounds: Extent) {
+  const grid = ELEVATION[hole]
+    .trim()
+    .split("\n")
+    .map((row) => {
+      let height = 0;
+      return row.split(" ").map((change) => (height += Number(change)) / 20);
+    });
+  const lastRow = grid.length - 1;
+  const lastCol = grid[0].length - 1;
+  const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v));
+  const weights = (t: number) => [
+    (1 - t) ** 3 / 6,
+    (3 * t ** 3 - 6 * t ** 2 + 4) / 6,
+    (-3 * t ** 3 + 3 * t ** 2 + 3 * t + 1) / 6,
+    t ** 3 / 6,
+  ];
+  return (x: number, d: number) => {
+    const u = clamp((x - bounds.minX) / STEP, lastCol);
+    const v = clamp((d - bounds.minD) / STEP, lastRow);
+    const c = Math.floor(u);
+    const r = Math.floor(v);
+    const across = weights(u - c);
+    const up = weights(v - r);
+    let h = 0;
+    for (let j = 0; j < 4; j++) {
+      const row = grid[clamp(r + j - 1, lastRow)];
+      for (let i = 0; i < 4; i++) {
+        h += up[j] * across[i] * row[clamp(c + i - 1, lastCol)];
+      }
+    }
+    return h;
+  };
+}
 
 export const PLACE = "Golf 7 Fontaines, Belgium";
 
@@ -113,7 +154,7 @@ const FIRST: Layout = {
       [74, 400], [106, 400], [106, 100],
     ],
   ],
-  green: { x: 9, d: 358, height: 2.4, tiltX: 0.008, tiltD: 0.02 },
+  green: { x: 9, d: 358, height: 10.6, slope: 1.00 },
   greenEdge: [
     [8, 376], [18, 375], [24, 367], [25, 358], [20, 349], [12, 342], [3, 340],
     [-4, 344], [-6, 352], [-2, 360], [1, 369],
@@ -191,11 +232,8 @@ const FIRST: Layout = {
   ],
   treeHeight: [19, 28],
   clearance: 0,
-  teeHeight: 3,
-  land: (x, d) =>
-    2 +
-    0.7 * Math.sin(x / 43 + 1) * Math.cos(d / 58) +
-    0.4 * Math.sin(d / 31 + x / 40),
+  teeHeight: 13.0,
+  land: surveyed(1, { minX: -130, maxX: 110, minD: -44, maxD: 436 }),
 };
 
 const SECOND: Layout = {
@@ -205,7 +243,7 @@ const SECOND: Layout = {
   teeClub: "5 Iron", // to the corner, short of the trees beyond it
   bounds: { minX: -76, maxX: 204, minD: -50, maxD: 354 },
   map: { minX: -44, maxX: 164, minD: -16, maxD: 324 },
-  green: { x: 113, d: 286, height: 2.6, tiltX: 0.014, tiltD: 0.012 },
+  green: { x: 113, d: 286, height: 12.1, slope: 0.52 },
   pins: [
     [0, 0],
     [10, 2],
@@ -343,11 +381,8 @@ const SECOND: Layout = {
   // Tall enough that nobody carries the corner.
   treeHeight: [28, 36],
   clearance: 5,
-  teeHeight: 2.8,
-  land: (x, d) =>
-    2 +
-    0.6 * Math.sin(x / 50 + 2) * Math.cos(d / 47) +
-    0.4 * Math.sin(d / 29 - x / 37),
+  teeHeight: 17.6,
+  land: surveyed(2, { minX: -76, maxX: 204, minD: -50, maxD: 354 }),
 };
 
 const THIRD: Layout = {
@@ -357,7 +392,7 @@ const THIRD: Layout = {
   teeClub: "Driver",
   bounds: { minX: -152, maxX: 180, minD: -60, maxD: 596 },
   map: { minX: -74, maxX: 74, minD: -16, maxD: 548 },
-  green: { x: -2, d: 519, height: 8.4, tiltX: -0.012, tiltD: 0.016 },
+  green: { x: -2, d: 519, height: 13.1, slope: 0.32 },
   pins: [
     [0, -12],
     [-6, -4],
@@ -511,14 +546,8 @@ const THIRD: Layout = {
   ],
   treeHeight: [20, 29],
   clearance: 5,
-  teeHeight: 18.4,
-  // Down 50 feet to where a drive lands, then 20 feet back up to the green.
-  land: (x, d) =>
-    18.2 -
-    // already falling at the tee, so the valley is in view from there
-    16.7 * ((smoothstep(-90, 250, d) - 0.174) / 0.826) +
-    6.7 * smoothstep(268, 500, d) +
-    0.35 * Math.sin(x / 31 + 1) * Math.cos(d / 41),
+  teeHeight: 25.3,
+  land: surveyed(3, { minX: -152, maxX: 180, minD: -60, maxD: 596 }),
 };
 
 const FOURTH: Layout = {
@@ -528,7 +557,7 @@ const FOURTH: Layout = {
   teeClub: "Driver",
   bounds: { minX: -130, maxX: 130, minD: -50, maxD: 506 },
   map: { minX: -66, maxX: 78, minD: -16, maxD: 460 },
-  green: { x: 0, d: 421, height: 5.6, tiltX: 0, tiltD: 0.018 },
+  green: { x: 0, d: 421, height: 8.2, slope: 0.59 },
   pins: [
     [0, 0], [-6, -9], [6, 8], [3, -12],
   ],
@@ -644,26 +673,9 @@ const FOURTH: Layout = {
   ],
   treeHeight: [20, 29],
   clearance: 5,
-  teeHeight: 0.7,
-  // The fairway falls hard from right to left, and harder still past the long
-  // bunker on the left. It levels off 20 yards short of the green, and a
-  // mound wraps round the back and right of it.
-  land: (x, d) => {
-    const level = -0.8 + 6.4 * smoothstep(70, 175, d); // low by the pond
-    const side = smoothstep(95, 165, d) * (1 - smoothstep(378, 404, d));
-    const mound = (cx: number, cd: number, height: number) =>
-      height * Math.exp(-(((x - cx) / 15) ** 2) - ((d - cd) / 12) ** 2);
-    return (
-      level +
-      (5.2 * Math.tanh((x - 5) / 28) - 8 * smoothstep(-29, -54, x)) * side +
-      Math.max(mound(4, 460, 6), mound(23, 447, 5.5)) +
-      0.25 * Math.sin(x / 27 + d / 33)
-    );
-  },
+  teeHeight: -0.5,
+  land: surveyed(4, { minX: -130, maxX: 130, minD: -50, maxD: 506 }),
 };
-
-/** How far the 5th fairway sits below its tee, in yards. */
-const FIFTH_DROP = 50 / 3;
 
 const FIFTH: Layout = {
   number: 5,
@@ -672,7 +684,7 @@ const FIFTH: Layout = {
   teeClub: "Driver",
   bounds: { minX: -110, maxX: 110, minD: -60, maxD: 690 },
   map: { minX: -64, maxX: 64, minD: -16, maxD: 574 },
-  green: { x: -2, d: 540, height: 8.6, tiltX: -0.012, tiltD: 0.014 },
+  green: { x: -2, d: 540, height: 19.3, slope: 0.46 },
   pins: [
     [0, 0], [-4, 8], [3, -8], [2, 7],
   ],
@@ -787,28 +799,9 @@ const FIFTH: Layout = {
   ],
   treeHeight: [19, 27],
   clearance: 9,
-  teeHeight: 2.3 + FIFTH_DROP,
-  // Off a high tee into a shallow valley, then up 20 feet in the last 20 yards
-  // to a green on a shelf: a bank above it on the left, a steep drop right.
-  // Past the green it's open ground to the 7th green.
-  land: (x, d) => {
-    const middle = -22 + 18 * smoothstep(210, 340, d) + 6 * smoothstep(430, 480, d);
-    const off = x - middle;
-    const valley =
-      5.5 * smoothstep(12, 60, Math.abs(off)) * smoothstep(40, 170, d);
-    const shelf = smoothstep(498, 526, d);
-    const bank =
-      (5 * smoothstep(-10, -32, x) - 6.2 * smoothstep(7, 19, x)) *
-      (1 - smoothstep(565, 600, d));
-    return (
-      2 +
-      // already falling at the tee, so the valley is in view from there
-      FIFTH_DROP * (1.27 * (1 - smoothstep(-70, 165, d))) +
-      valley * (1 - shelf * 0.8) +
-      shelf * (6.6 + bank) +
-      0.25 * Math.sin(x / 29 + 1) * Math.cos(d / 37)
-    );
-  },
+  // level with the first of the real tee boxes, which step up the valley floor
+  teeHeight: 9.0,
+  land: surveyed(5, { minX: -110, maxX: 110, minD: -60, maxD: 690 }),
 };
 
 const SIXTH: Layout = {
@@ -818,7 +811,7 @@ const SIXTH: Layout = {
   teeClub: "5 Iron",
   bounds: { minX: -100, maxX: 100, minD: -56, maxD: 264 },
   map: { minX: -52, maxX: 56, minD: -20, maxD: 224 },
-  green: { x: 0, d: 192, height: 4.7, tiltX: 0.004, tiltD: 0.006 },
+  green: { x: 0, d: 192, height: 11.4, slope: 0.55 },
   pins: [
     [0, 8], [7, 2], [-5, 7], [4, -4],
   ],
@@ -903,14 +896,8 @@ const SIXTH: Layout = {
   ],
   treeHeight: [17, 25],
   clearance: 5,
-  teeHeight: 6.5,
-  // Down into a dip, then back up to a green a little lower than the tee.
-  land: (x, d) =>
-    6.3 -
-    5.1 * smoothstep(8, 78, d) +
-    3.4 * smoothstep(92, 138, d) +
-    0.35 * Math.sin(x / 38 + 1) * Math.cos(d / 45) +
-    0.2 * Math.sin(d / 27 - x / 33),
+  teeHeight: 11.7,
+  land: surveyed(6, { minX: -100, maxX: 100, minD: -56, maxD: 264 }),
 };
 
 const SEVENTH: Layout = {
@@ -920,7 +907,7 @@ const SEVENTH: Layout = {
   teeClub: "5 Iron", // to the corner
   bounds: { minX: -152, maxX: 118, minD: -50, maxD: 410 },
   map: { minX: -108, maxX: 52, minD: -16, maxD: 330 },
-  green: { x: -3, d: 298, height: 2, tiltX: -0.008, tiltD: 0.012 },
+  green: { x: -3, d: 298, height: -0.6, slope: 0.44 },
   pins: [
     [0, 0], [-10, 1], [9, 3], [2, -6],
   ],
@@ -1064,18 +1051,8 @@ const SEVENTH: Layout = {
   ],
   treeHeight: [18, 26],
   clearance: 6,
-  teeHeight: 15.3,
-  // Level to the corner, then 40 feet down to the green, most of it in the
-  // last 90 yards.
-  land: (x, d) => {
-    const left = -0.45 * (x + 3) - 0.89 * (d - 298); // yards short of the green
-    return (
-      1.8 +
-      11.2 * smoothstep(18, 98, left) +
-      2.3 * smoothstep(85, 165, left) +
-      0.25 * Math.sin(x / 31 + 1) * Math.cos(d / 36)
-    );
-  },
+  teeHeight: -1.1,
+  land: surveyed(7, { minX: -152, maxX: 118, minD: -50, maxD: 410 }),
 };
 
 const EIGHTH: Layout = {
@@ -1085,11 +1062,7 @@ const EIGHTH: Layout = {
   teeClub: "8 Iron",
   bounds: { minX: -110, maxX: 110, minD: -56, maxD: 360 },
   map: { minX: -50, maxX: 62, minD: -20, maxD: 206 },
-  green: {
-    x: 2, d: 163, height: 1.7, tiltX: 0.004, tiltD: 0.004,
-    // the big dip across the middle, a bit over two feet deep
-    shape: (_dx, dd) => -0.75 * Math.exp(-((dd / 11) ** 2)),
-  },
+  green: { x: 2, d: 163, height: 2.2, slope: 0.28 },
   pins: [
     [0, 16], [-4, 21], [2, -17], [3, 0],
   ],
@@ -1192,16 +1165,8 @@ const EIGHTH: Layout = {
   ],
   treeHeight: [18, 26],
   clearance: 6,
-  teeHeight: 13.4,
-  // 35 feet down from the tee to the green, already falling at the tee so the
-  // green is in view. The 9th starts beyond it, with its own dip and
-  // rise.
-  land: (x, d) =>
-    1.6 +
-    12.8 * (1 - smoothstep(-34, 112, d)) -
-    1.4 * smoothstep(200, 225, d) +
-    3.5 * smoothstep(240, 300, d) +
-    0.2 * Math.sin(x / 27 + 2) * Math.cos(d / 33),
+  teeHeight: 8.2,
+  land: surveyed(8, { minX: -110, maxX: 110, minD: -56, maxD: 360 }),
 };
 
 const NINTH: Layout = {
@@ -1211,7 +1176,7 @@ const NINTH: Layout = {
   teeClub: "Driver",
   bounds: { minX: -170, maxX: 110, minD: -52, maxD: 558 },
   map: { minX: -106, maxX: 48, minD: -16, maxD: 484 },
-  green: { x: 3, d: 442, height: 6.4, tiltX: -0.006, tiltD: 0.014 },
+  green: { x: 3, d: 442, height: 16.2, slope: 0.52 },
   pins: [
     [-3, -8], [-10, -2], [4, 6], [14, 15],
   ],
@@ -1352,31 +1317,14 @@ const NINTH: Layout = {
   ],
   treeHeight: [18, 26],
   clearance: 7,
-  teeHeight: 7.4,
+  teeHeight: 3.7,
   // The practice area is out of bounds.
   boundary: [
     [20, 98], [2, 142], [-16, 178], [-28, 208], [-30, 240], [-16, 256],
     [-9, 272], [-6, 300], [2, 318], [8, 336], [18, 362], [22, 390],
     [30, 416], [34, 440], [36, 474],
   ],
-  // From a raised tee, down through a big dip and up to the fairway. The green
-  // is up again, with mounds all round it.
-  land: (x, d) => {
-    const mound = (cx: number, cd: number, height: number) =>
-      height * Math.exp(-(((x - cx) / 10) ** 2) - ((d - cd) / 9) ** 2);
-    return (
-      6.6 -
-      6.8 * smoothstep(4, 78, d) +
-      4.6 * smoothstep(104, 166, d) +
-      1.4 * smoothstep(400, 424, d) +
-      Math.max(
-        mound(-38, 446, 3), mound(-26, 472, 3.2), mound(-4, 480, 3.6),
-        mound(20, 482, 3.2), mound(38, 466, 3.4), mound(26, 436, 3.4),
-        mound(-30, 420, 2.2), mound(20, 420, 2.4)
-      ) +
-      0.25 * Math.sin(x / 33 + 1) * Math.cos(d / 41)
-    );
-  },
+  land: surveyed(9, { minX: -170, maxX: 110, minD: -52, maxD: 558 }),
 };
 
 export const LAYOUTS = [
