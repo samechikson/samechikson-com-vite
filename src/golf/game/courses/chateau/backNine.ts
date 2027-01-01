@@ -2,8 +2,10 @@
 // set so the line of play measures what the club's scorecard says. The ground and
 // the trees come from the laser survey: see elevation.ts and trees.ts.
 
-import { surveyed, surveyedTrees } from "./layout";
-import type { Layout } from "./layout";
+import { surveyed, surveyedTrees } from "../../layout";
+import type { Layout } from "../../layout";
+import { ELEVATION } from "./elevation";
+import { TREES } from "./trees";
 
 const HOLE_10: Layout = {
   number: 10,
@@ -67,11 +69,11 @@ const HOLE_10: Layout = {
   ],
   dryPatches: [],
   woods: [],
-  loneTrees: surveyedTrees(10),
+  loneTrees: surveyedTrees(TREES[10]),
   treeHeight: [19, 28],
   clearance: 0,
   teeHeight: 14.5,
-  land: surveyed(10, { minX: -170, maxX: 110, minD: -50, maxD: 490 }),
+  land: surveyed(ELEVATION[10], { minX: -170, maxX: 110, minD: -50, maxD: 490 }),
 };
 
 const HOLE_11: Layout = {
@@ -170,11 +172,11 @@ const HOLE_11: Layout = {
   ],
   dryPatches: [],
   woods: [],
-  loneTrees: surveyedTrees(11),
+  loneTrees: surveyedTrees(TREES[11]),
   treeHeight: [19, 28],
   clearance: 0,
   teeHeight: 21.1,
-  land: surveyed(11, { minX: -160, maxX: 110, minD: -50, maxD: 500 }),
+  land: surveyed(ELEVATION[11], { minX: -160, maxX: 110, minD: -50, maxD: 500 }),
 };
 
 const HOLE_12: Layout = {
@@ -233,11 +235,11 @@ const HOLE_12: Layout = {
   ],
   dryPatches: [],
   woods: [],
-  loneTrees: surveyedTrees(12),
+  loneTrees: surveyedTrees(TREES[12]),
   treeHeight: [19, 28],
   clearance: 0,
   teeHeight: 17.9,
-  land: surveyed(12, { minX: -120, maxX: 120, minD: -50, maxD: 270 }),
+  land: surveyed(ELEVATION[12], { minX: -120, maxX: 120, minD: -50, maxD: 270 }),
 };
 
 const HOLE_13: Layout = {
@@ -324,11 +326,11 @@ const HOLE_13: Layout = {
   ],
   dryPatches: [],
   woods: [],
-  loneTrees: surveyedTrees(13),
+  loneTrees: surveyedTrees(TREES[13]),
   treeHeight: [19, 28],
   clearance: 0,
   teeHeight: 12.5,
-  land: surveyed(13, { minX: -130, maxX: 110, minD: -50, maxD: 440 }),
+  land: surveyed(ELEVATION[13], { minX: -130, maxX: 110, minD: -50, maxD: 440 }),
 };
 
 const HOLE_14: Layout = {
@@ -409,11 +411,11 @@ const HOLE_14: Layout = {
   ],
   dryPatches: [],
   woods: [],
-  loneTrees: surveyedTrees(14),
+  loneTrees: surveyedTrees(TREES[14]),
   treeHeight: [19, 28],
   clearance: 0,
   teeHeight: 18.1,
-  land: surveyed(14, { minX: -160, maxX: 120, minD: -50, maxD: 550 }),
+  land: surveyed(ELEVATION[14], { minX: -160, maxX: 120, minD: -50, maxD: 550 }),
 };
 
 const HOLE_15: Layout = {
@@ -464,11 +466,11 @@ const HOLE_15: Layout = {
   ],
   dryPatches: [],
   woods: [],
-  loneTrees: surveyedTrees(15),
+  loneTrees: surveyedTrees(TREES[15]),
   treeHeight: [19, 28],
   clearance: 0,
   teeHeight: 24.5,
-  land: surveyed(15, { minX: -120, maxX: 120, minD: -50, maxD: 440 }),
+  land: surveyed(ELEVATION[15], { minX: -120, maxX: 120, minD: -50, maxD: 440 }),
 };
 
 const HOLE_16: Layout = {
@@ -581,11 +583,11 @@ const HOLE_16: Layout = {
   ],
   dryPatches: [],
   woods: [],
-  loneTrees: surveyedTrees(16),
+  loneTrees: surveyedTrees(TREES[16]),
   treeHeight: [19, 28],
   clearance: 0,
   teeHeight: 24.1,
-  land: surveyed(16, { minX: -200, maxX: 110, minD: -50, maxD: 490 }),
+  land: surveyed(ELEVATION[16], { minX: -200, maxX: 110, minD: -50, maxD: 490 }),
 };
 
 const HOLE_17: Layout = {
@@ -651,11 +653,11 @@ const HOLE_17: Layout = {
   ],
   dryPatches: [],
   woods: [],
-  loneTrees: surveyedTrees(17),
+  loneTrees: surveyedTrees(TREES[17]),
   treeHeight: [19, 28],
   clearance: 0,
   teeHeight: 10.8,
-  land: surveyed(17, { minX: -120, maxX: 110, minD: -50, maxD: 280 }),
+  land: surveyed(ELEVATION[17], { minX: -120, maxX: 110, minD: -50, maxD: 280 }),
 };
 
 const HOLE_18: Layout = {
@@ -749,11 +751,11 @@ const HOLE_18: Layout = {
   ],
   dryPatches: [],
   woods: [],
-  loneTrees: surveyedTrees(18),
+  loneTrees: surveyedTrees(TREES[18]),
   treeHeight: [19, 28],
   clearance: 0,
   teeHeight: 5.4,
-  land: surveyed(18, { minX: -110, maxX: 140, minD: -50, maxD: 580 }),
+  land: surveyed(ELEVATION[18], { minX: -110, maxX: 140, minD: -50, maxD: 580 }),
 };
 
 export const BACK_NINE = [

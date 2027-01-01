@@ -186,15 +186,15 @@ function paintCourse() {
 }
 
 let painted: {
-  hole: number;
+  hole: typeof HOLE;
   course: HTMLCanvasElement;
   green: ReturnType<typeof paintGreen>;
 } | null = null;
 
 /** The pictures of the hole being played, painted the first time they're used. */
 export function paintings() {
-  if (painted?.hole !== HOLE.number) {
-    painted = { hole: HOLE.number, course: paintCourse(), green: paintGreen() };
+  if (painted?.hole !== HOLE) {
+    painted = { hole: HOLE, course: paintCourse(), green: paintGreen() };
   }
   return painted;
 }

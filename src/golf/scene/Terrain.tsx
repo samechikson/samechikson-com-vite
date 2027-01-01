@@ -94,7 +94,7 @@ function buildLand() {
     map: smoothTexture(course),
   });
   // The shader has this hole's numbers written into it, so holes can't share.
-  material.customProgramCacheKey = () => `land-${HOLE.number}`;
+  material.customProgramCacheKey = () => `land-${game.course.id}-${HOLE.number}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGreen = { value: greenTexture };
     shader.uniforms.uGrid = gridStrength;

@@ -2,11 +2,9 @@
 // scaled to the holes' real lengths. The images have no heights in them. The
 // ground, greens included, comes from a laser survey: see elevation.ts.
 
-import { BACK_NINE } from "./backNine";
-import { surveyed } from "./layout";
-import type { Layout } from "./layout";
-
-export const PLACE = "Golf 7 Fontaines, Belgium";
+import { surveyed } from "../../layout";
+import type { Layout } from "../../layout";
+import { ELEVATION } from "./elevation";
 
 const FIRST: Layout = {
   number: 1,
@@ -125,7 +123,7 @@ const FIRST: Layout = {
   treeHeight: [19, 28],
   clearance: 0,
   teeHeight: 13.0,
-  land: surveyed(1, { minX: -130, maxX: 110, minD: -44, maxD: 436 }),
+  land: surveyed(ELEVATION[1], { minX: -130, maxX: 110, minD: -44, maxD: 436 }),
 };
 
 const SECOND: Layout = {
@@ -274,7 +272,7 @@ const SECOND: Layout = {
   treeHeight: [28, 36],
   clearance: 5,
   teeHeight: 17.6,
-  land: surveyed(2, { minX: -76, maxX: 204, minD: -50, maxD: 354 }),
+  land: surveyed(ELEVATION[2], { minX: -76, maxX: 204, minD: -50, maxD: 354 }),
 };
 
 const THIRD: Layout = {
@@ -439,7 +437,7 @@ const THIRD: Layout = {
   treeHeight: [20, 29],
   clearance: 5,
   teeHeight: 25.3,
-  land: surveyed(3, { minX: -152, maxX: 180, minD: -60, maxD: 596 }),
+  land: surveyed(ELEVATION[3], { minX: -152, maxX: 180, minD: -60, maxD: 596 }),
 };
 
 const FOURTH: Layout = {
@@ -566,7 +564,7 @@ const FOURTH: Layout = {
   treeHeight: [20, 29],
   clearance: 5,
   teeHeight: -0.5,
-  land: surveyed(4, { minX: -130, maxX: 130, minD: -50, maxD: 506 }),
+  land: surveyed(ELEVATION[4], { minX: -130, maxX: 130, minD: -50, maxD: 506 }),
 };
 
 const FIFTH: Layout = {
@@ -693,7 +691,7 @@ const FIFTH: Layout = {
   clearance: 9,
   // level with the first of the real tee boxes, which step up the valley floor
   teeHeight: 9.0,
-  land: surveyed(5, { minX: -110, maxX: 110, minD: -60, maxD: 690 }),
+  land: surveyed(ELEVATION[5], { minX: -110, maxX: 110, minD: -60, maxD: 690 }),
 };
 
 const SIXTH: Layout = {
@@ -789,7 +787,7 @@ const SIXTH: Layout = {
   treeHeight: [17, 25],
   clearance: 5,
   teeHeight: 11.7,
-  land: surveyed(6, { minX: -100, maxX: 100, minD: -56, maxD: 264 }),
+  land: surveyed(ELEVATION[6], { minX: -100, maxX: 100, minD: -56, maxD: 264 }),
 };
 
 const SEVENTH: Layout = {
@@ -944,7 +942,7 @@ const SEVENTH: Layout = {
   treeHeight: [18, 26],
   clearance: 6,
   teeHeight: -1.1,
-  land: surveyed(7, { minX: -152, maxX: 118, minD: -50, maxD: 410 }),
+  land: surveyed(ELEVATION[7], { minX: -152, maxX: 118, minD: -50, maxD: 410 }),
 };
 
 const EIGHTH: Layout = {
@@ -1058,7 +1056,7 @@ const EIGHTH: Layout = {
   treeHeight: [18, 26],
   clearance: 6,
   teeHeight: 8.2,
-  land: surveyed(8, { minX: -110, maxX: 110, minD: -56, maxD: 360 }),
+  land: surveyed(ELEVATION[8], { minX: -110, maxX: 110, minD: -56, maxD: 360 }),
 };
 
 const NINTH: Layout = {
@@ -1216,10 +1214,9 @@ const NINTH: Layout = {
     [-9, 272], [-6, 300], [2, 318], [8, 336], [18, 362], [22, 390],
     [30, 416], [34, 440], [36, 474],
   ],
-  land: surveyed(9, { minX: -170, maxX: 110, minD: -52, maxD: 558 }),
+  land: surveyed(ELEVATION[9], { minX: -170, maxX: 110, minD: -52, maxD: 558 }),
 };
 
-export const LAYOUTS = [
+export const FRONT_NINE = [
   FIRST, SECOND, THIRD, FOURTH, FIFTH, SIXTH, SEVENTH, EIGHTH, NINTH,
-  ...BACK_NINE,
 ];
