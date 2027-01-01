@@ -395,6 +395,9 @@ function useKeyboard() {
   }, []);
 }
 
+/** The places to play, each with one or more courses. */
+const CLUBHOUSES = [...new Set(COURSES.map(({ place }) => place))];
+
 const sum = (numbers: number[]) => numbers.reduce((a, b) => a + b, 0);
 
 function Scorecard() {
@@ -407,6 +410,7 @@ function Scorecard() {
     <>
       {nines.map(({ label, start }) => {
         const holes = game.layouts.slice(start, start + 9);
+        if (holes.length === 0) return null; // a nine-hole course has no In
         const scores = game.scores.slice(start, start + 9);
         const played = scores.filter((score) => score !== null);
         return (
@@ -457,28 +461,31 @@ function Hud() {
           ◀ samechikson.com
         </a>
         <h1>
-          Eighteen
+          {layouts.length > 9 ? "Eighteen" : "Nine"}
           <br />
           Hole Golf
         </h1>
         <div className="title-foot">
-          <div className="courses" role="group" aria-label="Course">
-            {COURSES.map((course) => {
-              const chosen = course === (game.opening ?? game.course);
-              return (
-                <button
-                  key={course.id}
-                  className={chosen ? "chosen" : ""}
-                  aria-pressed={chosen}
-                  onClick={() => {
-                    if (!chosen) game.open(course);
-                  }}
-                >
-                  {course.name}
-                </button>
-              );
-            })}
-          </div>
+          {CLUBHOUSES.map((place) => (
+            <div className="courses" role="group" aria-label={place} key={place}>
+              <span>{place.split(",")[0]}</span>
+              {COURSES.filter((course) => course.place === place).map((course) => {
+                const chosen = course === (game.opening ?? game.course);
+                return (
+                  <button
+                    key={course.id}
+                    className={chosen ? "chosen" : ""}
+                    aria-pressed={chosen}
+                    onClick={() => {
+                      if (!chosen) game.open(course);
+                    }}
+                  >
+                    {course.name}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
           <button
             className="swing"
             disabled={game.opening !== null}
@@ -495,7 +502,7 @@ function Hud() {
             {game.course.name}, {game.course.place}
             <br />
             {game.openFailed
-              ? "The other course didn't load. Try again."
+              ? "That course didn't load. Try again."
               : `Par ${sum(layouts.map((hole) => hole.par))}, ${sum(layouts.map((hole) => hole.yards))} yards`}
           </p>
           <div className="start-on">
