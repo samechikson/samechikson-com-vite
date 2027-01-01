@@ -381,7 +381,7 @@ a {
   padding: 0 4px;
 }
 
-/* The ball dial and the punch button, on top of the bar at the right. */
+/* The ball dial and the kinds of shot, on top of the bar at the right. */
 .shot {
   --dial: 136px;
   position: absolute;
@@ -418,12 +418,17 @@ a {
   pointer-events: none;
 }
 
-/* Tucks under the dial like a tab. */
+/* A row of tabs under the dial, growing to the left. */
+.shots {
+  display: flex;
+  align-self: flex-end;
+  margin-top: 4px;
+}
+
 .shot button {
-  width: 100px;
-  margin-top: -14px;
-  padding: 12px 0 0;
-  min-height: 52px;
+  width: 74px;
+  padding: 0;
+  min-height: 44px;
   border-radius: 0;
   background: var(--panel);
   text-transform: uppercase;

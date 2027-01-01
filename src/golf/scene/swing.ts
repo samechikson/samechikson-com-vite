@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SHOTS } from "../game/clubs";
 import { game } from "../game/Game";
 
 /**
@@ -104,7 +105,7 @@ function poseAt(frame: number, out: number[]) {
 
 /** How much of a full backswing a shot of this power takes. */
 const turnFor = (power: number) =>
-  Math.min(1, power / 90) ** 0.85 * (game.punch ? 0.8 : 1);
+  Math.min(1, power / 90) ** 0.85 * (game.shotType === "punch" ? 0.8 : 1);
 
 /** Short shots are swung slower as well as shorter. */
 const paceFor = (power: number) =>
@@ -120,12 +121,15 @@ const impact = new Array<number>(POSE_SIZE).fill(0);
  * meet the ball at the moment it leaves.
  */
 export function fullSwing(out: number[]) {
-  const { phase, meter, power, sinceHit } = game;
+  const { phase, sinceHit } = game;
+  // A chip at full power is still only a small swing.
+  const { size } = SHOTS[game.shotType];
+  const power = game.power * size;
   if (phase === "power") {
-    poseAt(ADDRESS + (TOP - ADDRESS) * 0.85 * turnFor(meter), out);
+    poseAt(ADDRESS + (TOP - ADDRESS) * 0.85 * turnFor(game.meter * size), out);
   } else if (phase === "accuracy") {
-    const total = (power - game.impactAt) / game.meterSpeed;
-    const left = (meter - game.impactAt) / game.meterSpeed;
+    const total = (game.power - game.impactAt) / game.meterSpeed;
+    const left = (game.meter - game.impactAt) / game.meterSpeed;
     const down = Math.min((IMPACT - TOP) / paceFor(power), total * 0.6);
     const turn = turnFor(power);
     if (left > down) {
@@ -150,7 +154,7 @@ export function fullSwing(out: number[]) {
     // Picks up at the speed of the downswing, easing into a finish that suits the power.
     // A punch holds off low.
     const length =
-      (1.2 + 33.8 * Math.min(1, power / 100) ** 2.4) * (game.punch ? 0.17 : 1);
+      (1.2 + 33.8 * Math.min(1, power / 100) ** 2.4) * (game.shotType === "punch" ? 0.17 : 1);
     const t = Math.min(1, (sinceHit * paceFor(power)) / length / 1.5);
     poseAt(IMPACT + length * (1 - (1 - t) ** 1.5), out);
   } else {
