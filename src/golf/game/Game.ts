@@ -1,8 +1,8 @@
 import { HOLE, heightAt, lineTarget, loadHole, surfaceAt } from "./course";
 import { LAYOUTS } from "./holes";
 import type { Surface } from "./course";
-import { CLUBS, PUTTER, canPunch, isSandWedge, naturalCurve, punched } from "./clubs";
-import type { Club } from "./clubs";
+import { CLUBS, PUTTER, SHOTS, isSandWedge, naturalCurve, shotsFor } from "./clubs";
+import type { Club, ShotType } from "./clubs";
 import {
   STEP,
   flightPath,
@@ -31,7 +31,7 @@ const MPH_TO_YPS = 0.4889;
 const METER_SPEED = 92; // percent per second
 const MAX_POWER = 110;
 const CLEAN_CONTACT = 1.6; // percent either side of the line
-const PUTT_SCALES = [5, 10, 20, 40, 70, 120]; // feet
+const PUTT_SCALES = [15, 20, 40, 70, 120]; // feet
 const PUTT_PAST = 0.35; // yards, so a putt hit the pin's distance gets there
 const TAP_IN = 2 / 3; // yards, 2 feet: inside this the ball is tapped in
 const TAP_SPEED = 1.2; // yards per second, slow enough to always drop
@@ -130,7 +130,7 @@ export class Game {
   scores: (number | null)[] = LAYOUTS.map(() => null);
   best = readBest(); // over a full round
   club = 0;
-  punch = false;
+  shotType: ShotType = "normal";
   /**
    * -1 is a full draw, 1 a full fade, on top of the swing's own slight draw.
    * The golfer is right-handed.
@@ -210,10 +210,11 @@ export class Game {
 
   private get basicSpeed() {
     const pin = (this.pinYards / this.reach) * 100;
-    if (this.putting) return Math.min(60, Math.max(20, pin / 1.3));
-    if (pin >= 100) return METER_SPEED;
+    if (this.putting) return Math.min(60, Math.max(10, pin / 1.3));
+    const top = METER_SPEED * SHOTS[this.shotType].pace;
+    if (pin >= 100) return top;
     const seconds = 1.5 - 0.4 * (pin / 100);
-    return Math.min(METER_SPEED, Math.max(14, pin / seconds));
+    return Math.min(top, Math.max(14, pin / seconds));
   }
 
   /** How hard the shot fights the swing: 0 unless it's a fade, 1 for a full one. */
@@ -249,8 +250,7 @@ export class Game {
 
   /** The club in hand, as it behaves for the shot that's chosen. */
   private get swinging() {
-    const club = CLUBS[this.club];
-    return this.punch ? punched(club) : club;
+    return SHOTS[this.shotType].play(CLUBS[this.club]);
   }
 
   /** How the chosen shot leaves the club when it's hit cleanly. */
@@ -275,8 +275,8 @@ export class Game {
    * on the aim line, so a shot that curves starts off to one side.
    */
   get flight() {
-    const { club, punch, bend, spin, lie, aim } = this;
-    const key = [club, punch, bend, spin, lie, this.reach].join();
+    const { club, shotType, bend, spin, lie, aim } = this;
+    const key = [club, shotType, bend, spin, lie, this.reach].join();
     if (key !== this.preview.key) {
       const shot = this.strikeAt(1);
       this.preview = { key, path: flightPath(shot, speedForCarry(this.reach, shot)) };
@@ -291,8 +291,9 @@ export class Game {
     }));
   }
 
-  get canPunch() {
-    return canPunch(CLUBS[this.club]);
+  /** The shots the club in hand can play. */
+  get shots() {
+    return shotsFor(CLUBS[this.club]);
   }
 
   /** Percent of full power the lie allows. */
@@ -371,7 +372,7 @@ export class Game {
     this.message = "";
     this.trail = [];
     this.shotFrom = { x, z };
-    this.punch = false;
+    this.shotType = "normal";
     this.bend = 0;
     this.spin = 0;
     this.tapping = false;
@@ -435,13 +436,15 @@ export class Game {
     // Keep up with the club until the player has aimed for themselves.
     const following = this.aim === this.suggestedAim;
     this.club = first + ((this.club - first + step + count) % count);
-    if (!this.canPunch) this.punch = false;
+    if (!this.shots.includes(this.shotType)) this.shotType = "normal";
     if (following) this.aim = this.suggestedAim;
     this.changed();
   }
 
-  togglePunch() {
-    if (this.canPunch) this.choose({ punch: !this.punch });
+  /** Picks a shot, or goes back to a normal one if it's already picked. */
+  toggleShot(type: ShotType) {
+    if (!this.shots.includes(type)) return;
+    this.choose({ shotType: type === this.shotType ? "normal" : type });
   }
 
   /** Where the target sits on the ball: right to fade, low for more spin. */
@@ -452,7 +455,7 @@ export class Game {
     if (bend !== this.bend || spin !== this.spin) this.choose({ bend, spin });
   }
 
-  private choose(shot: { punch?: boolean; bend?: number; spin?: number }) {
+  private choose(shot: { shotType?: ShotType; bend?: number; spin?: number }) {
     if (this.phase !== "aim" || this.putting) return;
     const following = this.aim === this.suggestedAim;
     Object.assign(this, shot);
@@ -590,7 +593,7 @@ export class Game {
       const shot = this.strikeAt(fraction);
       const speed = speedForCarry(this.reach * fraction, shot);
       const direction = this.aim - drift(flightPath(shot, speed)) + miss * 0.05;
-      shot.curve += miss * (this.punch ? 0.25 : 0.45);
+      shot.curve += miss * (this.shotType === "punch" ? 0.25 : 0.45);
       strike(ball, shot, speed, direction);
     }
 
@@ -608,7 +611,7 @@ export class Game {
     this.lastReport = 0;
     this.lastDry = { ...this.shotFrom };
     if (this.putting) sounds.putt();
-    else sounds.hit(this.power / 100);
+    else sounds.hit((this.power / 100) * SHOTS[this.shotType].size);
     this.sinceHit = 0;
     this.setPhase("flight");
     this.changed();

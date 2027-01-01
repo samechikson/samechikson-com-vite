@@ -7,7 +7,7 @@ import React, {
 import BallDial from "./BallDial";
 import { game, toPar } from "./game/Game";
 import { HOLE } from "./game/course";
-import { CLUBS, isWood } from "./game/clubs";
+import { CLUBS, SHOTS, isWood } from "./game/clubs";
 import { LAYOUTS, PLACE } from "./game/holes";
 import { sounds } from "./game/sounds";
 import { paintings } from "./scene/paint";
@@ -254,15 +254,21 @@ function Controls() {
       {!game.putting && (
         <div className="shot">
           <BallDial disabled={!aiming} />
-          <button
-            className={game.punch ? "chosen" : ""}
-            aria-pressed={game.punch}
-            aria-label="Punch shot"
-            disabled={!aiming || !game.canPunch}
-            onClick={() => game.togglePunch()}
-          >
-            {game.punch ? "Punch" : "Normal"}
-          </button>
+          <div className="shots" role="group" aria-label="Kind of shot">
+            {game.shots.map((type) => (
+              <button
+                key={type}
+                className={type === game.shotType ? "chosen" : ""}
+                aria-pressed={type === game.shotType}
+                disabled={!aiming}
+                onClick={() => {
+                  if (type !== game.shotType) game.toggleShot(type);
+                }}
+              >
+                {SHOTS[type].name}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       <div className="club">
@@ -346,7 +352,16 @@ function useKeyboard() {
           game.changeClub(1);
           break;
         case "KeyP":
-          game.togglePunch();
+          game.toggleShot("punch");
+          break;
+        case "KeyI":
+          game.toggleShot("pitch");
+          break;
+        case "KeyC":
+          game.toggleShot("chip");
+          break;
+        case "KeyF":
+          game.toggleShot("flop");
           break;
         case "KeyS":
           game.strikeBall(nextStep(game.bend), game.spin);
@@ -473,7 +488,7 @@ function Hud() {
               </button>
             ))}
           </div>
-          <p className="keys">Keys: space to swing, arrows to aim and change club, S to shape it, B for spin, P to punch</p>
+          <p className="keys">Keys: space to swing, arrows to aim and change club, S to shape it, B for spin, P to punch, I to pitch, C to chip, F to flop</p>
           {game.best && <p>Your best round: {game.best}</p>}
           <p className="credit">
             Elevation and trees:{" "}
