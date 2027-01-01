@@ -153,6 +153,73 @@ a {
   width: 100%;
 }
 
+.top,
+.controls,
+.caption {
+  position: relative; /* over the drag pad */
+}
+
+.card-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.mode {
+  margin-left: 16px;
+  padding: 0 12px;
+  background: var(--panel);
+  font-size: 15px;
+}
+
+/* Dragging the swing: a pad behind everything, and a guide under the finger. */
+.drag-pad {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.drag-pad.ready {
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.drag-guide {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.drag-guide text {
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: var(--white);
+  stroke-width: 4px;
+  font-size: 15px;
+  dominant-baseline: central;
+}
+
+.drag-guide .drag-power {
+  font-size: 34px;
+  stroke-width: 6px;
+}
+
+.drag-hint {
+  flex: 1;
+  min-width: 164px;
+  font-size: 20px;
+  text-align: center;
+}
+
+.tempo-good {
+  background: #7dcf9a;
+}
+
 /* The hole and the shot, on a card in the corner. */
 .bar {
   width: 218px;

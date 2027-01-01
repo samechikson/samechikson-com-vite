@@ -5,6 +5,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import BallDial from "./BallDial";
+import DragPad, { TempoBar } from "./DragPad";
 import { game, toPar } from "./game/Game";
 import { HOLE } from "./game/course";
 import { CLUBS, SHOTS, isWood } from "./game/clubs";
@@ -244,10 +245,35 @@ const SWING_LABEL = {
   accuracy: "Hit the line",
 };
 
+const DRAG_LABEL = {
+  aim: "Drag down on the course",
+  power: "Back, two, three",
+  accuracy: "And through",
+};
+
+const MODES = [
+  { mode: "click", name: "Click" },
+  { mode: "drag", name: "Drag" },
+] as const;
+
+const HOW_TO = {
+  click: [
+    "Click to start your swing",
+    "Click again to set the power",
+    "Click on the red line for a straight shot",
+  ],
+  drag: [
+    "Drag down slowly, further for more power",
+    "Swing back up to where you started, three times as fast",
+    "Finish to the right to push it, to the left to fade it",
+  ],
+};
+
 function Controls() {
   const { phase } = game;
   if (phase !== "aim" && phase !== "power" && phase !== "accuracy") return null;
   const aiming = phase === "aim";
+  const dragging = game.swingMode === "drag";
   const club = CLUBS[game.club];
   return (
     <div className="controls">
@@ -294,21 +320,25 @@ function Controls() {
           ▼
         </button>
       </div>
-      <Meter />
+      {dragging ? <TempoBar /> : <Meter />}
       <div className="buttons">
         <button aria-label="Aim left" disabled={!aiming} {...holdToTurn(-1)}>
           ◀
         </button>
-        <button
-          className="swing"
-          onPointerDown={() => game.press()}
-          onClick={(event) => {
-            // Keyboard and assistive tech clicks have no pointer press.
-            if (event.detail === 0) game.press();
-          }}
-        >
-          {SWING_LABEL[phase]}
-        </button>
+        {dragging ? (
+          <p className="drag-hint">{DRAG_LABEL[phase]}</p>
+        ) : (
+          <button
+            className="swing"
+            onPointerDown={() => game.press()}
+            onClick={(event) => {
+              // Keyboard and assistive tech clicks have no pointer press.
+              if (event.detail === 0) game.press();
+            }}
+          >
+            {SWING_LABEL[phase]}
+          </button>
+        )}
         <button aria-label="Aim right" disabled={!aiming} {...holdToTurn(1)}>
           ▶
         </button>
@@ -493,10 +523,23 @@ function Hud() {
           >
             Tee off
           </button>
+          <div className="courses modes" role="group" aria-label="How to swing">
+            <span>Swing</span>
+            {MODES.map(({ mode, name }) => (
+              <button
+                key={mode}
+                className={mode === game.swingMode ? "chosen" : ""}
+                aria-pressed={mode === game.swingMode}
+                onClick={() => game.setSwingMode(mode)}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
           <ol>
-            <li>Click to start your swing</li>
-            <li>Click again to set the power</li>
-            <li>Click on the red line for a straight shot</li>
+            {HOW_TO[game.swingMode].map((step) => (
+              <li key={step}>{step}</li>
+            ))}
           </ol>
           <p role="status">
             {game.course.name}, {game.course.place}
@@ -558,17 +601,30 @@ function Hud() {
 
   return (
     <div className="hud">
+      {game.swingMode === "drag" && <DragPad />}
       <div className="top">
-        <div className="bar">
-          <div>
-            <span>Hole {HOLE.number}</span>
-            <span>Par {HOLE.par}</span>
-            {par > 0 && <span>{toPar(strokes, par)}</span>}
+        <div className="card-side">
+          <div className="bar">
+            <div>
+              <span>Hole {HOLE.number}</span>
+              <span>Par {HOLE.par}</span>
+              {par > 0 && <span>{toPar(strokes, par)}</span>}
+            </div>
+            <div>
+              <span>{ordinal(shot)} shot</span>
+              <span>{toPin}</span>
+            </div>
           </div>
-          <div>
-            <span>{ordinal(shot)} shot</span>
-            <span>{toPin}</span>
-          </div>
+          {phase === "aim" && (
+            <button
+              className="mode"
+              onClick={() =>
+                game.setSwingMode(game.swingMode === "drag" ? "click" : "drag")
+              }
+            >
+              Swing: {game.swingMode}
+            </button>
+          )}
         </div>
         <div className="side">
           <div className="bar right">
