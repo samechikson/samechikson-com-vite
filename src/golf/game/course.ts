@@ -4,6 +4,7 @@
 
 import { smoothstep } from "./layout";
 import type { Ellipse, Layout, Point } from "./layout";
+import { SHAPES } from "./treeShape";
 
 export type Surface =
   | "tee"
@@ -310,6 +311,10 @@ export type Tree = {
   height: number;
   radius: number;
   kind: 0 | 1; // 0 pine, 1 broadleaf
+  /** Which of the crowns in treeShape.ts it has. */
+  shape: number;
+  /** How far it's turned, in radians, so copies don't look alike. */
+  turn: number;
 };
 
 export function seededRandom(seed: number) {
@@ -321,14 +326,16 @@ export function seededRandom(seed: number) {
 
 function plantTrees() {
   const { loneTrees, woods, treeHeight, clearance, number } = HOLE;
-  const planted: Tree[] = loneTrees.map(([x, d, height, radius]) => ({
-    x,
-    z: -d,
-    y: heightAt(x, -d) - 0.2,
-    height,
-    radius,
-    kind: 1,
-  }));
+  const planted: Omit<Tree, "shape" | "turn">[] = loneTrees.map(
+    ([x, d, height, radius]) => ({
+      x,
+      z: -d,
+      y: heightAt(x, -d) - 0.2,
+      height,
+      radius,
+      kind: 1,
+    })
+  );
   const random = seededRandom(17 + number);
   const [shortest, tallest] = treeHeight;
   for (const corners of woods) {
@@ -347,7 +354,11 @@ function plantTrees() {
       planted.push({ x, z: -d, y: heightAt(x, -d) - 0.2, height, radius, kind });
     }
   }
-  return planted;
+  const count = [0, 0];
+  return planted.map((tree): Tree => {
+    const i = count[tree.kind]++;
+    return { ...tree, shape: i % SHAPES, turn: Math.floor(i / SHAPES) * 2.4 };
+  });
 }
 
 /** Makes a layout the hole being played. */

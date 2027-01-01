@@ -3,6 +3,7 @@
 
 import { floorAt, heightAt, slopeAt, surfaceAt, trees } from "./course";
 import type { Surface } from "./course";
+import { insideTree } from "./treeShape";
 
 export type Vec = { x: number; y: number; z: number };
 
@@ -107,16 +108,27 @@ function hitTrees(ball: Ball) {
   const { pos, vel } = ball;
   for (let i = 0; i < trees.length; i++) {
     const tree = trees[i];
-    const h = (pos.y - tree.y) / tree.height;
-    if (h < 0 || h > 1 || ball.treesHit.includes(i)) continue;
-    const reach =
-      h < 0.2
-        ? 0.35 // trunk
-        : tree.radius * (tree.kind === 0 ? 1.1 - h : 0.85);
     const dx = pos.x - tree.x;
     const dz = pos.z - tree.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > reach) continue;
+    if (dist > tree.radius * 1.2 || ball.treesHit.includes(i)) continue;
+    // The ball's place in the tree as it was before being turned and stretched.
+    const cos = Math.cos(tree.turn);
+    const sin = Math.sin(tree.turn);
+    // Looking halfway back too stops a fast ball from skipping over a trunk.
+    const touches = [0, STEP / 2].some((ago) => {
+      const ax = dx - vel.x * ago;
+      const ay = pos.y - vel.y * ago - tree.y;
+      const az = dz - vel.z * ago;
+      return insideTree(
+        tree.kind,
+        tree.shape,
+        (ax * cos - az * sin) / tree.radius,
+        ay / tree.height,
+        (ax * sin + az * cos) / tree.radius
+      );
+    });
+    if (!touches) continue;
     ball.treesHit.push(i);
     ball.spin = 0;
     const flat = Math.hypot(vel.x, vel.z);
