@@ -15,7 +15,7 @@ export type Surface =
   | "water"
   | "out";
 
-export const CELL = 2;
+export const CELL = 1; // fine enough to show the lip of a bunker
 export const WATER_LEVEL = -2.2;
 const OUT_OF_BOUNDS = 75; // yards from the line of play
 
@@ -92,6 +92,31 @@ function edgeDistance(shape: Shape, x: number, d: number, far: number) {
   return inside(shape, x, d) ? -best : Math.min(best, far);
 }
 
+type Bunker = Shape & {
+  /** Yards from the grass down to the floor. */
+  depth: number;
+  /** How far in from the edge the floor starts. */
+  bank: number;
+};
+
+const DEEPEST_BUNKER = 1.3;
+
+/** Sinks a bunker into the ground: the wider it is, the deeper. */
+function dig(corners: Point[]): Bunker {
+  const shape = outline(corners);
+  let reach = 0; // from the edge to the spot furthest inside it
+  for (let x = shape.minX; x <= shape.maxX; x += 0.5) {
+    for (let d = shape.minD; d <= shape.maxD; d += 0.5) {
+      reach = Math.max(reach, -edgeDistance(shape, x, d, 0));
+    }
+  }
+  return {
+    ...shape,
+    depth: Math.min(DEEPEST_BUNKER, reach * 0.4),
+    bank: Math.min(2.4, reach * 0.7),
+  };
+}
+
 /** 0 at the middle of the ellipse, 1 on its edge. */
 function ellipseDistance(e: Ellipse, x: number, d: number) {
   const dx = x - e.x;
@@ -138,6 +163,8 @@ export function lineTarget(x: number, z: number, reach: number) {
   return { x: HOLE.green.x, z: -HOLE.green.d };
 }
 
+const LIP = 0.3; // yards of grass that roll over into a bunker
+
 /** The smooth shape of the land. */
 function landHeight(x: number, z: number) {
   const d = -z;
@@ -151,13 +178,13 @@ function landHeight(x: number, z: number) {
     h = mix(surface, h, smoothstep(1, 16, off));
   }
 
-  for (const bunker of bunkers) {
-    const edge = edgeDistance(bunker, x, d, 1.5);
-    if (edge < 1.5) h -= 0.7 * (1 - smoothstep(-3, 1.5, edge));
-  }
+  // Traced bunkers can touch the green or a lake, which have to stay whole.
+  let dry = smoothstep(0, 2, off);
 
   for (const pond of HOLE.ponds) {
-    h = mix(-5, h, smoothstep(0.75, 1.3, ellipseDistance(pond, x, d)));
+    const shore = smoothstep(0.75, 1.3, ellipseDistance(pond, x, d));
+    h = mix(-5, h, shore);
+    dry *= shore;
   }
 
   // Steep banks, so the water's edge is the shoreline as traced.
@@ -165,6 +192,7 @@ function landHeight(x: number, z: number) {
     const edge = edgeDistance(shape, x, d, 4);
     if (edge < 0) h = level - 0.4 - 1.6 * smoothstep(0, 4, -edge);
     else if (edge < 4) h = mix(Math.max(h, level + 0.15), h, edge / 4);
+    dry *= smoothstep(0, 2, edge);
   }
 
   // Settle to level at the edge of the map, where the backdrop takes over.
@@ -174,7 +202,15 @@ function landHeight(x: number, z: number) {
     d - bounds.minD,
     bounds.maxD - d
   );
-  return mix(-0.3, h, smoothstep(0, 28, border));
+  h = mix(-0.3, h, smoothstep(0, 28, border));
+
+  let sunk = 0;
+  for (const bunker of bunkers) {
+    const edge = edgeDistance(bunker, x, d, LIP);
+    const down = 1 - smoothstep(-bunker.bank, LIP, edge);
+    sunk = Math.max(sunk, bunker.depth * down);
+  }
+  return h - sunk * dry * smoothstep(0, 3, border);
 }
 
 export let HOLE: Layout;
@@ -191,7 +227,7 @@ let neighbors: Shape[] = [];
 let greenEdge: Shape;
 let otherGreens: Shape[] = [];
 let outside: Shape | null = null;
-let bunkers: Shape[] = [];
+let bunkers: Bunker[] = [];
 let lakes: { shape: Shape; level: number }[] = [];
 
 /** Height of the low-poly mesh, so the ball sits on what is drawn. */
@@ -320,7 +356,7 @@ export function loadHole(layout: Layout) {
   const { bounds } = HOLE;
   fairways = HOLE.fairways.map((corners) => outline(corners));
   neighbors = HOLE.neighbors.map((corners) => outline(corners));
-  bunkers = HOLE.bunkers.map((corners) => outline(corners));
+  bunkers = HOLE.bunkers.map(dig);
   lakes = (HOLE.lakes ?? []).map(({ edge, level }) => ({
     shape: outline(edge),
     level,
