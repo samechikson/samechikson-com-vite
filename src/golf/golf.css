@@ -305,7 +305,12 @@ a {
 
 .courses {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+}
+
+.courses span {
+  flex: 1 0 100%;
 }
 
 .courses button {
@@ -566,6 +571,14 @@ a {
   .scorecard td {
     min-width: 25px;
     padding: 5px 3px;
+  }
+
+  .courses {
+    width: 100%;
+  }
+
+  .courses button {
+    padding: 0 8px;
   }
 
   .start-on {

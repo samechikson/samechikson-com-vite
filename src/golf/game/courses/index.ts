@@ -27,4 +27,25 @@ export const COURSES: Course[] = [
     bestKey: "golf-best-round-foret",
     load: () => import("./foret"),
   },
+  {
+    id: "bruyeres",
+    name: "Les Bruyères",
+    place: "Royal Golf Club du Hainaut, Belgium",
+    bestKey: "golf-best-round-bruyeres",
+    load: () => import("./bruyeres"),
+  },
+  {
+    id: "quesnoy",
+    name: "Le Quesnoy",
+    place: "Royal Golf Club du Hainaut, Belgium",
+    bestKey: "golf-best-round-quesnoy",
+    load: () => import("./quesnoy"),
+  },
+  {
+    id: "etangs",
+    name: "Les Étangs",
+    place: "Royal Golf Club du Hainaut, Belgium",
+    bestKey: "golf-best-round-etangs",
+    load: () => import("./etangs"),
+  },
 ];
