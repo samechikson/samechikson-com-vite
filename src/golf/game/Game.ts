@@ -32,7 +32,13 @@ export type Phase =
 const MPH_TO_YPS = 0.4889;
 const METER_SPEED = 92; // percent per second
 const MAX_POWER = 110;
+const OVERSWING = 0.3; // share of the power past full that reaches the ball
 const CLEAN_CONTACT = 1.6; // percent either side of the line
+// What a miss of 1 does to a shot. A driver clicked about 11% off is that bad.
+const MISS_LOSS = 0.24; // share of the distance lost
+const MOST_LOST = 0.5; // however bad the miss
+const MISS_PUSH = 0.06; // radians it starts off line
+const MISS_CURVE = 0.55; // extra tilt of the spin, in radians
 const PUTT_SCALES = [15, 20, 40, 70, 120]; // feet
 const PUTT_PAST = 0.35; // yards, so a putt hit the pin's distance gets there
 const TAP_IN = 2 / 3; // yards, 2 feet: inside this the ball is tapped in
@@ -622,8 +628,8 @@ export class Game {
     const lie = this.lie;
     if (lie === "rough" || lie === "sand") miss *= 1.25;
 
-    const fraction = (this.power / 100) * (1 - Math.abs(miss) * 0.12);
     if (this.putting) {
+      const fraction = (this.power / 100) * (1 - Math.abs(miss) * 0.12);
       const direction = this.aim + miss * 0.05;
       const speed = speedForPutt(this.reach * fraction + PUTT_PAST);
       ball.mode = "roll";
@@ -635,10 +641,14 @@ export class Game {
         z: -Math.cos(direction) * speed,
       };
     } else {
+      const over = Math.max(0, this.power - 100);
+      const swung = (this.power - over * (1 - OVERSWING)) / 100;
+      const lost = Math.min(MOST_LOST, Math.abs(miss) * MISS_LOSS);
+      const fraction = swung * (1 - lost);
       const shot = this.strikeAt(fraction);
       const speed = speedForCarry(this.reach * fraction, shot);
-      const direction = this.aim - drift(flightPath(shot, speed)) + miss * 0.05;
-      shot.curve += miss * (this.shotType === "punch" ? 0.25 : 0.45);
+      const direction = this.aim - drift(flightPath(shot, speed)) + miss * MISS_PUSH;
+      shot.curve += miss * MISS_CURVE * (this.shotType === "punch" ? 0.55 : 1);
       strike(ball, shot, speed, direction);
     }
 
