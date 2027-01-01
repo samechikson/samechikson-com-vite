@@ -34,6 +34,8 @@ const SPIN_USED = .5; // spin lost in a bounce, against speed lost
 const SKID = 5; // how hard a spinning ball pulls on the ground, yards/s²
 const FASTEST_BACK = 2.2; // spinning back, yards/s
 const SPIN_DOWN = 4; // how much faster than that the pull uses the spin up
+const SAND_HOLDS = 0.35; // on a steeper bank than this, sand lets the ball go
+const SAND_BANK = 2; // friction there, so it trickles down to the floor
 export const CUP_RADIUS = 0.11; // kinder than the real 0.059
 
 const GROUND: Record<
@@ -191,6 +193,15 @@ function land(ball: Ball) {
   }
 }
 
+/** Whether a ball in a bunker is on a steep side, with more sand below it. */
+function onBank(pos: Vec, slope: { x: number; z: number }) {
+  const steep = Math.hypot(slope.x, slope.z);
+  if (steep < SAND_HOLDS) return false;
+  const x = pos.x - (slope.x / steep) * 2;
+  const z = pos.z - (slope.z / steep) * 2;
+  return surfaceAt(x, z) === "sand";
+}
+
 function roll(ball: Ball, cup: { x: number; z: number }, dt: number) {
   const { pos, vel } = ball;
   const surface = surfaceAt(pos.x, pos.z);
@@ -199,7 +210,10 @@ function roll(ball: Ball, cup: { x: number; z: number }, dt: number) {
     return;
   }
   const slope = slopeAt(pos.x, pos.z);
-  const friction = GROUND[surface].friction;
+  const friction =
+    surface === "sand" && onBank(pos, slope)
+      ? SAND_BANK
+      : GROUND[surface].friction;
   const pull = (GRAVITY * 5) / 7;
   const ax = -slope.x * pull;
   const az = -slope.z * pull;

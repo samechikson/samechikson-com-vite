@@ -81,6 +81,26 @@ function treeShadows(brush: Brush) {
   brush.fill("nonzero");
 }
 
+/** The shade each bunker's lip throws onto the sand below it. */
+function lipShadows(brush: Brush) {
+  for (const { points, depth } of outlines().bunkers) {
+    brush.save();
+    brush.beginPath();
+    trace(brush, points);
+    brush.clip();
+    // Everything but the sand the sun still reaches over the lip.
+    brush.beginPath();
+    trace(brush, points);
+    trace(
+      brush,
+      points.map(([x, d]) => [x + depth * 0.62, d + depth * 0.42] as Point)
+    );
+    brush.fillStyle = color.SHADE;
+    brush.fill("evenodd");
+    brush.restore();
+  }
+}
+
 function paint(
   minX: number,
   minD: number,
@@ -130,6 +150,7 @@ function paint(
   brush.lineWidth = 4;
   brush.stroke();
   fill(brush, bunkers, color.SAND);
+  lipShadows(brush);
   fill(brush, greens, color.GREEN);
   stripes(brush, greens, color.GREEN_STRIPE, 2.5, -0.5);
 
