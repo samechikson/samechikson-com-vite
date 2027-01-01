@@ -1,7 +1,7 @@
 // The hole being played: its land, surfaces and trees, worked out from a layout
-// in holes.ts. The exports marked `let` change when loadHole() runs.
+// in courses/. The exports marked `let` change when loadHole() runs, and nothing
+// here works until it has.
 
-import { LAYOUTS } from "./holes";
 import { smoothstep } from "./layout";
 import type { Ellipse, Layout, Point } from "./layout";
 
@@ -314,9 +314,9 @@ function plantTrees() {
   return planted;
 }
 
-/** Makes one of the layouts the hole being played. */
-export function loadHole(index: number) {
-  HOLE = LAYOUTS[index];
+/** Makes a layout the hole being played. */
+export function loadHole(layout: Layout) {
+  HOLE = layout;
   const { bounds } = HOLE;
   fairways = HOLE.fairways.map((corners) => outline(corners));
   neighbors = HOLE.neighbors.map((corners) => outline(corners));
@@ -354,5 +354,3 @@ export function loadHole(index: number) {
   greenRange = { low: Math.min(...onGreen), high: Math.max(...onGreen) };
   trees = plantTrees();
 }
-
-loadHole(0);

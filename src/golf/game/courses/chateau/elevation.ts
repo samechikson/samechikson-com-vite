@@ -10,8 +10,6 @@
 // photo, and holes 10 to 18 were traced from that photo itself. The survey stops
 // at the border with Flanders, on the far left of the 3rd and at the edge of the
 // 12th and 13th, so the ground is carried on level there.
-export const STEP = 5;
-
 export const ELEVATION: Record<number, string> = {
   1: `
 96 9 7 4 4 4 8 7 7 4 5 7 7 7 8 7 6 6 4 6 4 5 5 4 7 15 8 -1 -3 4 4 18 10 -1 -15 -20 1 0 -2 3 0 0 -1 0 -2 4 21 16 11
