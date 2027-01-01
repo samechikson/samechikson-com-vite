@@ -8,7 +8,7 @@ import BallDial from "./BallDial";
 import { game, toPar } from "./game/Game";
 import { HOLE } from "./game/course";
 import { CLUBS, SHOTS, isWood } from "./game/clubs";
-import { LAYOUTS, PLACE } from "./game/holes";
+import { COURSES } from "./game/courses";
 import { sounds } from "./game/sounds";
 import { paintings } from "./scene/paint";
 import { INK, RED } from "./scene/palette";
@@ -406,7 +406,7 @@ function Scorecard() {
   return (
     <>
       {nines.map(({ label, start }) => {
-        const holes = LAYOUTS.slice(start, start + 9);
+        const holes = game.layouts.slice(start, start + 9);
         const scores = game.scores.slice(start, start + 9);
         const played = scores.filter((score) => score !== null);
         return (
@@ -448,7 +448,7 @@ function Hud() {
   useSyncExternalStore(game.subscribe, () => game.version);
   const [, refresh] = useReducer((n: number) => n + 1, 0);
   useKeyboard();
-  const { phase } = game;
+  const { phase, layouts } = game;
 
   if (phase === "title") {
     return (
@@ -462,7 +462,28 @@ function Hud() {
           Hole Golf
         </h1>
         <div className="title-foot">
-          <button className="swing" onClick={() => game.press()}>
+          <div className="courses" role="group" aria-label="Course">
+            {COURSES.map((course) => {
+              const chosen = course === (game.opening ?? game.course);
+              return (
+                <button
+                  key={course.id}
+                  className={chosen ? "chosen" : ""}
+                  aria-pressed={chosen}
+                  onClick={() => {
+                    if (!chosen) game.open(course);
+                  }}
+                >
+                  {course.name}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            className="swing"
+            disabled={game.opening !== null}
+            onClick={() => game.press()}
+          >
             Tee off
           </button>
           <ol>
@@ -470,18 +491,20 @@ function Hud() {
             <li>Click again to set the power</li>
             <li>Click on the red line for a straight shot</li>
           </ol>
-          <p>
-            Holes 1 to {LAYOUTS.length}, {PLACE}
+          <p role="status">
+            {game.course.name}, {game.course.place}
             <br />
-            Par {sum(LAYOUTS.map((hole) => hole.par))},{" "}
-            {sum(LAYOUTS.map((hole) => hole.yards))} yards
+            {game.openFailed
+              ? "The other course didn't load. Try again."
+              : `Par ${sum(layouts.map((hole) => hole.par))}, ${sum(layouts.map((hole) => hole.yards))} yards`}
           </p>
           <div className="start-on">
             <span>Or start on</span>
-            {LAYOUTS.map((hole, i) => (
+            {layouts.map((hole, i) => (
               <button
                 key={hole.number}
                 aria-label={`Start on hole ${hole.number}`}
+                disabled={game.opening !== null}
                 onClick={() => game.newRound(i)}
               >
                 {hole.number}
@@ -505,7 +528,7 @@ function Hud() {
   }
 
   if (phase === "loading") {
-    const next = LAYOUTS[game.hole];
+    const next = layouts[game.hole];
     return (
       <div className="loading" role="status">
         <h2>Hole {next.number}</h2>
@@ -543,7 +566,7 @@ function Hud() {
         <div className="side">
           <div className="bar right">
             <div>
-              <span>{PLACE.split(",")[0]}</span>
+              <span>{game.course.name}</span>
             </div>
           </div>
           <CourseMap />

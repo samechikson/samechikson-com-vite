@@ -3,8 +3,8 @@
 // hole from the tee. course.ts turns a layout into land, surfaces and trees, so
 // reshaping a hole only means editing its numbers.
 
-import { ELEVATION, STEP } from "./elevation";
-import { TREES } from "./trees";
+/** Yards between the surveyed heights of a hole. */
+const STEP = 5;
 
 export type Point = [number, number];
 export type Ellipse = {
@@ -75,11 +75,11 @@ export const smoothstep = (a: number, b: number, v: number) => {
 };
 
 /**
- * A hole's real ground, from the surveyed heights in elevation.ts. A cubic
- * B-spline between them keeps the slopes smooth.
+ * A hole's real ground, from the surveyed heights in a course's elevation.ts.
+ * A cubic B-spline between them keeps the slopes smooth.
  */
-export function surveyed(hole: number, bounds: Extent) {
-  const grid = ELEVATION[hole]
+export function surveyed(heights: string, bounds: Extent) {
+  const grid = heights
     .trim()
     .split("\n")
     .map((row) => {
@@ -114,8 +114,8 @@ export function surveyed(hole: number, bounds: Extent) {
 }
 
 /** The trees standing on a hole in the same survey. */
-export const surveyedTrees = (hole: number) =>
-  TREES[hole]
+export const surveyedTrees = (trees: string) =>
+  trees
     .trim()
     .split(/\s+/)
     .map((tree) => tree.split(",").map(Number) as Layout["loneTrees"][number]);

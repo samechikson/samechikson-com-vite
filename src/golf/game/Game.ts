@@ -1,6 +1,8 @@
 import { HOLE, heightAt, lineTarget, loadHole, surfaceAt } from "./course";
-import { LAYOUTS } from "./holes";
+import { COURSES } from "./courses";
+import type { Course } from "./courses";
 import type { Surface } from "./course";
+import type { Layout } from "./layout";
 import { CLUBS, PUTTER, SHOTS, isSandWedge, naturalCurve, shotsFor } from "./clubs";
 import type { Club, ShotType } from "./clubs";
 import {
@@ -12,7 +14,7 @@ import {
   stepBall,
   strike,
 } from "./physics";
-import type { Strike, Vec } from "./physics";
+import type { Ball, Strike, Vec } from "./physics";
 import { sounds } from "./sounds";
 
 export type Phase =
@@ -37,9 +39,7 @@ const TAP_IN = 2 / 3; // yards, 2 feet: inside this the ball is tapped in
 const TAP_SPEED = 1.2; // yards per second, slow enough to always drop
 const TAP_POWER = 14; // how far back the putter goes
 const TAP_TIME = 0.9; // seconds from settling over the ball to hitting it
-// A best score only counts against rounds of the same length.
-const BEST_KEY =
-  LAYOUTS.length === 3 ? "golf-best-round" : `golf-best-round-${LAYOUTS.length}`;
+const COURSE_KEY = "golf-course"; // the one picked last
 
 const BEND = 0.4; // tilt of the spin for a full fade or draw, in radians
 // A fade fights the inside-out swing. These are for a full one.
@@ -82,13 +82,25 @@ const LIE_POWER: Record<Surface, number> = {
   water: 1,
 };
 
-function readBest() {
+function recall(key: string) {
   try {
-    return Number(localStorage.getItem(BEST_KEY)) || null;
+    return localStorage.getItem(key);
   } catch {
     return null; // storage blocked
   }
 }
+
+function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // storage blocked, it just won't be remembered
+  }
+}
+
+/** The course picked last time, or the first one. */
+export const lastCourse = () =>
+  COURSES.find(({ id }) => id === recall(COURSE_KEY)) ?? COURSES[0];
 
 export function scoreName(strokes: number, par: number) {
   if (strokes === 1) return "Hole in one!";
@@ -119,16 +131,22 @@ export class Game {
   phase: Phase = "title";
   version = 0;
 
-  ball = makeBall(0, 0);
+  ball!: Ball; // on the tee once a course is open
   cup = { x: 0, z: 0 };
   wind: Vec = { x: 0, y: 0, z: 0 };
   windMph = 0;
 
-  hole = 0; // index into LAYOUTS
+  course = COURSES[0];
+  layouts: Layout[] = [];
+  /** A course that's been picked and is still on its way. */
+  opening: Course | null = null;
+  openFailed = false;
+
+  hole = 0; // index into layouts
   strokes = 0;
   /** Strokes taken on each hole, or null where one hasn't been played. */
-  scores: (number | null)[] = LAYOUTS.map(() => null);
-  best = readBest(); // over a full round
+  scores: (number | null)[] = [];
+  best: number | null = null; // over a full round of this course
   club = 0;
   shotType: ShotType = "normal";
   /**
@@ -159,11 +177,6 @@ export class Game {
   private turnTime = 0;
   private lastReport = 0;
   private lastDry = { x: 0, z: 0 };
-
-  constructor() {
-    this.setUpHole();
-    this.phase = "title";
-  }
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -313,14 +326,45 @@ export class Game {
     this.scores.forEach((score, i) => {
       if (score === null) return;
       strokes += score;
-      par += LAYOUTS[i].par;
+      par += this.layouts[i].par;
     });
     return { strokes, par };
   }
 
+  /**
+   * Downloads a course and puts its first hole behind the title. The game can't
+   * be drawn until one is open. If the download fails, the old one stays.
+   */
+  async open(course: Course) {
+    if (this.phase !== "title") return;
+    this.opening = course;
+    this.openFailed = false;
+    this.changed();
+    try {
+      const { LAYOUTS } = await course.load();
+      if (this.opening !== course) return; // another was picked meanwhile
+      this.course = course;
+      this.layouts = LAYOUTS;
+      this.scores = LAYOUTS.map(() => null);
+      this.best = Number(recall(course.bestKey)) || null;
+      this.hole = 0;
+      loadHole(LAYOUTS[0]);
+      this.setUpHole();
+      this.setPhase("title");
+      remember(COURSE_KEY, course.id);
+    } catch (error) {
+      if (this.opening !== course) return;
+      console.error(error);
+      this.openFailed = true;
+    }
+    this.opening = null;
+    this.changed();
+  }
+
   /** Starts a round, on the first hole unless told otherwise. */
   newRound(hole = 0) {
-    this.scores = LAYOUTS.map(() => null);
+    if (this.opening) return;
+    this.scores = this.layouts.map(() => null);
     this.goToHole(hole);
   }
 
@@ -338,7 +382,7 @@ export class Game {
     this.setPhase("loading");
     this.changed();
     setTimeout(() => {
-      loadHole(hole);
+      loadHole(this.layouts[hole]);
       this.changed(); // the scene rebuilds itself here
       setTimeout(() => this.setUpHole(), 150);
     }, 80);
@@ -467,6 +511,7 @@ export class Game {
   press() {
     switch (this.phase) {
       case "title":
+        if (this.opening) return;
         sounds.unlock();
         this.setPhase("aim");
         break;
@@ -661,7 +706,7 @@ export class Game {
       sounds.holed();
       this.message = scoreName(this.strokes, HOLE.par);
       this.scores[this.hole] = this.strokes;
-      if (this.hole < LAYOUTS.length - 1) {
+      if (this.hole < this.layouts.length - 1) {
         this.setPhase("holed");
         this.changed();
         return;
@@ -670,11 +715,7 @@ export class Game {
       const full = this.scores.every((score) => score !== null);
       if (full && (!this.best || strokes < this.best)) {
         this.best = strokes;
-        try {
-          localStorage.setItem(BEST_KEY, String(this.best));
-        } catch {
-          // storage blocked, the best score just won't be remembered
-        }
+        remember(this.course.bestKey, String(strokes));
       }
       this.setPhase("done");
       this.changed();

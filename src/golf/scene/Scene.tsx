@@ -63,9 +63,11 @@ function Sun() {
 
 /** The parts that are built for one hole and thrown away after it. */
 function Hole() {
-  const number = useSyncExternalStore(game.subscribe, () => HOLE.number);
+  const hole = useSyncExternalStore(game.subscribe, () => HOLE);
+  // Courses number their holes alike, so the key needs both.
+  const key = `${game.course.id}-${hole.number}`;
   return (
-    <group key={number}>
+    <group key={key}>
       <Terrain />
       <Trees />
       <Markers />

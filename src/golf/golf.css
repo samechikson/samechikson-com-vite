@@ -80,6 +80,7 @@ a {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  overflow-y: auto;
   padding: max(20px, env(safe-area-inset-top)) 28px 0;
 }
 
@@ -300,6 +301,23 @@ a {
   font-weight: 700;
   line-height: 0.9;
   text-transform: uppercase;
+}
+
+.courses {
+  display: flex;
+  gap: 6px;
+}
+
+.courses button {
+  flex: 1 1 auto;
+  min-height: 58px;
+  padding: 0 18px;
+  white-space: nowrap;
+}
+
+.courses .chosen {
+  background: var(--ink);
+  color: var(--white);
 }
 
 .start-on {
@@ -592,7 +610,17 @@ a {
 /* Phones on their side: one row of controls and no map. */
 @media (max-height: 480px) {
   .title h1 {
-    font-size: 64px;
+    font-size: 48px;
+  }
+
+  .title-foot {
+    gap: 8px 24px;
+    padding-top: 10px;
+  }
+
+  .title-foot .swing,
+  .courses button {
+    min-height: 44px;
   }
 
   .start-on {
