@@ -34,6 +34,12 @@ function puttingStroke() {
   const { phase, meter, power, sinceHit } = game;
   const back = (value: number) => Math.sin((value / 110) * (Math.PI / 2));
   if (phase === "power") return -back(meter);
+  if (phase === "tap") {
+    // Settle, then a short stroke back and through.
+    const t = game.tapProgress;
+    if (t < 0.7) return -back(power) * smooth(0.25, 0.7, t);
+    return -back(power) * (1 - ((t - 0.7) / 0.3) ** 2);
+  }
   if (phase === "accuracy") {
     const { impactAt, meterSpeed } = game;
     const duration = Math.min(0.5, (power - impactAt) / meterSpeed);
