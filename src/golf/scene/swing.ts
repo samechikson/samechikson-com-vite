@@ -115,6 +115,23 @@ const from = new Array<number>(POSE_SIZE).fill(0);
 const impact = new Array<number>(POSE_SIZE).fill(0);
 
 /**
+ * From the top of a swing that turned this far (`t` 0) to the ball (`t` 1). A
+ * short swing never gets to the top, so it goes straight from where it stopped
+ * to the ball. A longer one takes on more of the real downswing.
+ */
+function downswing(out: number[], turn: number, t: number) {
+  poseAt(TOP + (IMPACT - TOP) * t, out);
+  if (turn >= 1) return;
+  const real = turn ** 3 * THREE.MathUtils.smoothstep(t, 0, 0.25);
+  poseAt(ADDRESS + (TOP - ADDRESS) * turn, from);
+  poseAt(IMPACT, impact);
+  for (let i = 0; i < POSE_SIZE; i++) {
+    const short = from[i] + (impact[i] - from[i]) * t ** 1.8;
+    out[i] = short + (out[i] - short) * real;
+  }
+}
+
+/**
  * Fills in the golfer's pose for this moment of a full shot. The backswing
  * follows the meter up and keeps turning after the first click, so the golfer
  * never stands frozen at the top. The downswing starts in time for the club to
@@ -125,8 +142,13 @@ export function fullSwing(out: number[]) {
   // A chip at full power is still only a small swing.
   const { size } = SHOTS[game.shotType];
   const power = game.power * size;
-  if (phase === "power") {
+  if (phase === "power" && game.drag) {
+    // The club goes where the finger does, all the way to the top.
+    poseAt(ADDRESS + (TOP - ADDRESS) * turnFor(game.meter * size), out);
+  } else if (phase === "power") {
     poseAt(ADDRESS + (TOP - ADDRESS) * 0.85 * turnFor(game.meter * size), out);
+  } else if (phase === "accuracy" && game.drag) {
+    downswing(out, turnFor(power), 1 - game.meter / (game.power || 1));
   } else if (phase === "accuracy") {
     const total = (game.power - game.impactAt) / game.meterSpeed;
     const left = (game.meter - game.impactAt) / game.meterSpeed;
@@ -137,19 +159,7 @@ export function fullSwing(out: number[]) {
       poseAt(ADDRESS + (TOP - ADDRESS) * turn * (0.85 + 0.15 * more), out);
       return;
     }
-    // A short swing never gets to the top, so it goes straight from where it
-    // stopped to the ball. A longer one takes on more of the real downswing.
-    const t = 1 - Math.max(0, left) / down;
-    poseAt(TOP + (IMPACT - TOP) * t, out);
-    const real = turn ** 3 * THREE.MathUtils.smoothstep(t, 0, 0.25);
-    if (turn < 1) {
-      poseAt(ADDRESS + (TOP - ADDRESS) * turn, from);
-      poseAt(IMPACT, impact);
-      for (let i = 0; i < POSE_SIZE; i++) {
-        const short = from[i] + (impact[i] - from[i]) * t ** 1.8;
-        out[i] = short + (out[i] - short) * real;
-      }
-    }
+    downswing(out, turn, 1 - Math.max(0, left) / down);
   } else if (phase === "flight" || phase === "result" || phase === "done") {
     // Picks up at the speed of the downswing, easing into a finish that suits the power.
     // A punch holds off low.

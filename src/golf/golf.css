@@ -153,6 +153,96 @@ a {
   width: 100%;
 }
 
+.top,
+.controls,
+.caption {
+  position: relative; /* over the drag pad */
+}
+
+.card-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.mode {
+  margin-left: 16px;
+  padding: 0 12px;
+  background: var(--panel);
+  font-size: 15px;
+}
+
+/* Dragging the swing: the pad takes the space between the map and the tabs. */
+.dragging .top {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 54px;
+}
+
+.dragging .side {
+  align-self: stretch;
+}
+
+.dragging .map {
+  flex: none;
+}
+
+.dragging .mute {
+  margin: 0 0 0 16px;
+}
+
+.drag-pad {
+  flex: 0 1 320px;
+  width: 136px;
+  min-height: 0;
+  margin-right: 12px;
+  background: var(--panel);
+  border-radius: 12px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.drag-pad:active {
+  cursor: grabbing;
+}
+
+.drag-pad svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.drag-pad text {
+  fill: var(--ink);
+  font-size: 15px;
+  dominant-baseline: central;
+}
+
+.drag-pad .drag-power {
+  paint-order: stroke;
+  stroke: var(--white);
+  stroke-width: 6px;
+  font-size: 34px;
+}
+
+.drag-hint {
+  flex: 0 1 240px;
+  font-size: 20px;
+  text-align: center;
+}
+
+/* There's no meter between the club and the aim buttons. */
+.dragging .controls {
+  grid-template-columns: 270px 1fr 120px;
+}
+
+.dragging .buttons {
+  justify-content: center;
+}
+
 /* The hole and the shot, on a card in the corner. */
 .bar {
   width: 218px;
@@ -521,9 +611,14 @@ a {
 }
 
 @media (max-width: 1000px) {
-  .controls {
+  .controls,
+  .dragging .controls {
     grid-template-columns: 1fr auto;
     gap: 8px 14px;
+  }
+
+  .drag-hint {
+    flex: 1;
   }
 
   .meter {
@@ -692,5 +787,25 @@ a {
 
   .caption {
     margin-bottom: 0;
+  }
+}
+
+/* A smaller map leaves more room to drag. */
+@media (max-height: 740px) {
+  .dragging .map {
+    width: auto !important; /* over the size set for this hole */
+    height: 150px;
+  }
+}
+
+@media (max-height: 620px) {
+  .dragging .map {
+    height: 96px;
+  }
+}
+
+@media (max-height: 480px) {
+  .dragging .controls {
+    grid-template-columns: 210px 1fr auto;
   }
 }

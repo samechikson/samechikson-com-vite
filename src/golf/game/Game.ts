@@ -15,6 +15,8 @@ import {
   strike,
 } from "./physics";
 import type { Ball, Strike, Vec } from "./physics";
+import { DragSwing, PUTT_TEMPO, SWING_TEMPO, fadeFrom } from "./drag";
+import type { DragResult } from "./drag";
 import { sounds } from "./sounds";
 
 export type Phase =
@@ -46,6 +48,14 @@ const TAP_SPEED = 1.2; // yards per second, slow enough to always drop
 const TAP_POWER = 14; // how far back the putter goes
 const TAP_TIME = 0.9; // seconds from settling over the ball to hitting it
 const COURSE_KEY = "golf-course"; // the one picked last
+
+const SWING_KEY = "golf-swing"; // how the player likes to swing
+
+// Dragging the shot. The finger's direction does what the clicks' timing does.
+const DRAG_PUSH = 0.4; // how much of the finger's angle the ball starts out on
+const SLICE = 0.3; // extra tilt of the spin, past a full fade, for as much again
+const SHORTEST_DRAG = 5; // percent, so a tap isn't a swing
+const PUSH_STRAIGHT = 8; // degrees of push that take the natural draw away
 
 const BEND = 0.4; // tilt of the spin for a full fade or draw, in radians
 // A fade fights the inside-out swing. These are for a full one.
@@ -170,6 +180,11 @@ export class Game {
   power = 0;
   error: number | null = null;
 
+  /** Click the meter three times, or drag the club back and through. */
+  swingMode: "click" | "drag" = recall(SWING_KEY) === "drag" ? "drag" : "click";
+  /** The drag in progress, kept until the next shot so it can be looked at. */
+  drag: DragSwing | null = null;
+
   message = "";
   lastShot = "";
   phaseTime = 0;
@@ -273,17 +288,17 @@ export class Game {
   }
 
   /** How the chosen shot leaves the club when it's hit cleanly. */
-  private strikeAt(fraction: number): Strike {
+  private strikeAt(fraction: number, bend = this.bend): Strike {
     const club = this.swinging;
     const lie = this.lie;
     let spin = 1 + this.spin * (this.spin > 0 ? 0.35 : 0.4);
-    spin *= 1 + this.bend * 0.09; // a fade lands softer than a draw, which runs
+    spin *= 1 + bend * 0.09; // a fade lands softer than a draw, which runs
     if (lie === "rough" || lie === "out") spin *= ROUGH_SPIN;
     spin *= 0.6 + 0.4 * Math.min(1, fraction / 0.7); // chips spin less
     return {
       launch: (club.launch * Math.PI) / 180,
       spinRate: spinRate(club) * spin,
-      curve: BEND * this.shape,
+      curve: BEND * bend + naturalCurve(CLUBS[this.club]),
     };
   }
 
@@ -421,6 +436,7 @@ export class Game {
     this.error = null;
     this.message = "";
     this.trail = [];
+    this.drag = null;
     this.shotFrom = { x, z };
     this.shotType = "normal";
     this.bend = 0;
@@ -499,6 +515,7 @@ export class Game {
 
   /** Where the target sits on the ball: right to fade, low for more spin. */
   strikeBall(bend: number, spin: number) {
+    if (this.swingMode === "drag") return;
     const far = Math.max(1, Math.hypot(bend, spin)); // it stays on the ball
     bend /= far;
     spin /= far;
@@ -522,17 +539,18 @@ export class Game {
         this.setPhase("aim");
         break;
       case "aim":
+        if (this.swingMode === "drag") return;
         sounds.unlock();
         this.turning = 0;
         this.setPhase("power");
         break;
       case "power":
-        if (this.meter < 3) return; // ignore a double click
+        if (this.drag || this.meter < 3) return; // ignore a double click
         this.power = this.meter;
         this.setPhase("accuracy");
         break;
       case "accuracy":
-        if (this.error !== null || this.meter > this.power - 3) return;
+        if (this.drag || this.error !== null || this.meter > this.power - 3) return;
         this.error = this.meter;
         break;
       case "result":
@@ -542,6 +560,68 @@ export class Game {
         return;
     }
     this.changed();
+  }
+
+  setSwingMode(mode: "click" | "drag") {
+    if (this.phase !== "title" && this.phase !== "aim") return;
+    this.swingMode = mode;
+    this.bend = this.spin = 0; // dragging shapes the shot without the dial
+    remember(SWING_KEY, mode);
+    this.changed();
+  }
+
+  /** Time going back over time coming through, for a dragged shot. */
+  private get dragTempo() {
+    return this.putting ? PUTT_TEMPO : SWING_TEMPO;
+  }
+
+  /** A finger is down and may be about to take the club back. */
+  startDrag(time: number) {
+    if (this.phase !== "aim" || this.swingMode !== "drag") return;
+    sounds.unlock();
+    this.turning = 0;
+    this.drag = new DragSwing(time, this.dragTempo);
+    this.setPhase("power");
+    this.changed();
+  }
+
+  /** `across` is to the right and `pull` is down, in percent of a full swing. */
+  moveDrag(across: number, pull: number, time: number) {
+    const { drag } = this;
+    if (!drag || (this.phase !== "power" && this.phase !== "accuracy")) return;
+    drag.move(across, pull, time);
+    this.power = Math.min(MAX_POWER, drag.deepest);
+    this.meter = Math.min(this.power, Math.max(0, pull));
+    const phase = drag.returning ? "accuracy" : "power";
+    if (phase !== this.phase) {
+      this.setPhase(phase);
+      this.changed();
+    }
+    this.finishDrag();
+  }
+
+  /** The finger has lifted: a shot if it was nearly back, or a fresh start. */
+  endDrag(time: number) {
+    const { drag } = this;
+    if (!drag || (this.phase !== "power" && this.phase !== "accuracy")) return;
+    drag.lift(time);
+    this.finishDrag();
+    if (!drag.result) this.cancelDrag();
+  }
+
+  cancelDrag() {
+    if (!this.drag || (this.phase !== "power" && this.phase !== "accuracy")) return;
+    this.drag = null;
+    this.meter = this.power = 0;
+    this.setPhase("aim");
+    this.changed();
+  }
+
+  private finishDrag() {
+    const result = this.drag?.result;
+    if (!result) return;
+    if (result.power < SHORTEST_DRAG) this.cancelDrag();
+    else this.hitDragged(result);
   }
 
   playAgain() {
@@ -572,6 +652,7 @@ export class Game {
         }
         break;
       case "power":
+        if (this.drag) break; // the finger moves it
         this.meter += this.meterSpeed * dt;
         if (this.meter >= MAX_POWER) {
           this.meter = this.power = MAX_POWER;
@@ -580,6 +661,7 @@ export class Game {
         }
         break;
       case "accuracy":
+        if (this.drag) break;
         this.meter -= this.meterSpeed * dt;
         if (this.meter <= this.impactAt) {
           this.error ??= this.impactAt;
@@ -617,20 +699,82 @@ export class Game {
   }
 
   private hit() {
-    const club = this.swinging;
-    const { ball } = this;
     // Clicking early leaves the face shut (left), late leaves it open (right).
     const raw = this.error ?? 0;
     const missed = Math.max(0, Math.abs(raw) - this.clean) / 12;
-    let miss = -Math.sign(raw) * Math.min(1.2, missed) * club.difficulty;
+    const miss = -Math.sign(raw) * this.damage(missed, this.fading);
+    this.send(miss, {
+      push: miss * (this.putting ? 0.05 : MISS_PUSH),
+      curve: miss * MISS_CURVE * (this.shotType === "punch" ? 0.55 : 1),
+    });
+    this.lastShot =
+      Math.abs(raw) <= this.clean
+        ? "Pure"
+        : `${raw > 0 ? "Early" : "Late"}, ${raw > 0 ? "left" : "right"}`;
+    this.startFlight();
+  }
+
+  /** What a miss costs with this club, from this lie. */
+  private damage(missed: number, fading: number) {
+    let miss = Math.min(1.2, missed) * this.swinging.difficulty;
     if (this.power > 100) miss *= 1.5;
-    miss *= 1 + FADE_HURT * this.fading;
+    miss *= 1 + FADE_HURT * fading;
     const lie = this.lie;
     if (lie === "rough" || lie === "sand") miss *= 1.25;
+    return miss;
+  }
 
+  /**
+   * Rhythm and getting back to the start decide how well a dragged shot is
+   * struck. Coming back to the right of the start pushes it, and to the left
+   * cuts across the ball for a fade.
+   */
+  private hitDragged({ tempo, angle, offTempo, offStart }: DragResult) {
+    const { putting } = this;
+    const radians = (angle * Math.PI) / 180;
+    const cut = putting ? 0 : fadeFrom(angle);
+    const wanted = this.bend + cut;
+    const bend = Math.min(1, wanted);
+    const slice = wanted - bend;
+    const push = putting ? radians : Math.max(0, radians);
+    // A push is hit with the face square to the swing, so it doesn't draw back.
+    const straighter = Math.min(1, Math.max(0, angle) / PUSH_STRAIGHT);
+    const miss = this.damage(
+      offTempo + offStart,
+      putting ? 0 : Math.max(0, bend)
+    );
+    this.send(miss, {
+      push: push * DRAG_PUSH,
+      curve: slice * SLICE - naturalCurve(CLUBS[this.club]) * straighter,
+      bend,
+    });
+
+    let way = "";
+    if (putting) way = angle > 0 ? "pushed" : angle < 0 ? "pulled" : "";
+    else if (angle > 0) way = "push";
+    else if (slice > 0.15) way = "slice";
+    else if (angle < 0) way = bend > 0.5 ? "fade" : "slight fade";
+    const ratio = `${tempo.toFixed(1)} to 1`;
+    let rhythm = "";
+    if (offTempo > 0) rhythm = tempo > this.dragTempo ? `Rushed, ${ratio}` : `Too slow, ${ratio}`;
+    else if (offStart > 0) rhythm = `Good rhythm, ${ratio}`;
+    else rhythm = `Pure, ${ratio}`;
+    this.lastShot = way ? `${rhythm}, ${way}` : rhythm;
+    this.startFlight();
+  }
+
+  /**
+   * Sets the ball off. The size of `miss` is distance lost, `push` is how far
+   * right of its line it starts and `curve` is extra tilt of the spin.
+   */
+  private send(
+    miss: number,
+    { push, curve, bend }: { push: number; curve: number; bend?: number }
+  ) {
+    const { ball } = this;
     if (this.putting) {
       const fraction = (this.power / 100) * (1 - Math.abs(miss) * 0.12);
-      const direction = this.aim + miss * 0.05;
+      const direction = this.aim + push;
       const speed = speedForPutt(this.reach * fraction + PUTT_PAST);
       ball.mode = "roll";
       ball.spin = 0;
@@ -645,18 +789,12 @@ export class Game {
       const swung = (this.power - over * (1 - OVERSWING)) / 100;
       const lost = Math.min(MOST_LOST, Math.abs(miss) * MISS_LOSS);
       const fraction = swung * (1 - lost);
-      const shot = this.strikeAt(fraction);
+      const shot = this.strikeAt(fraction, bend);
       const speed = speedForCarry(this.reach * fraction, shot);
-      const direction = this.aim - drift(flightPath(shot, speed)) + miss * MISS_PUSH;
-      shot.curve += miss * MISS_CURVE * (this.shotType === "punch" ? 0.55 : 1);
+      const direction = this.aim - drift(flightPath(shot, speed)) + push;
+      shot.curve += curve;
       strike(ball, shot, speed, direction);
     }
-
-    this.lastShot =
-      Math.abs(raw) <= this.clean
-        ? "Pure"
-        : `${raw > 0 ? "Early" : "Late"}, ${raw > 0 ? "left" : "right"}`;
-    this.startFlight();
   }
 
   /** Counts the stroke and lets the ball go. */
