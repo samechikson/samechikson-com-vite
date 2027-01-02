@@ -268,7 +268,7 @@ const HOW_TO = {
     "Drag down from the circle, further for more power",
     "Swing back up to the circle, three times as fast",
     "For putts, take the same time down and up",
-    "Finish to the right to push it, to the left to fade it",
+    "Loop left going down and right coming up to fade it, or the other way to draw it",
   ],
 };
 

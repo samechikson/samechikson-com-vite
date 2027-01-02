@@ -137,7 +137,7 @@ function DragPad() {
       <svg aria-hidden>
         <path
           d={`M${x} ${y}V${fullAt}`}
-          stroke="#23282c24"
+          stroke="#23282c40"
           strokeWidth="8"
           strokeLinecap="round"
         />

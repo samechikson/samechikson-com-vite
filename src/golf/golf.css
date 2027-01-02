@@ -197,7 +197,7 @@ a {
   width: 136px;
   min-height: 0;
   margin-right: 12px;
-  background: var(--panel);
+  background: #ffffff8c; /* the course shows through */
   border-radius: 12px;
   cursor: grab;
   touch-action: none;
@@ -217,12 +217,14 @@ a {
 
 .drag-pad text {
   fill: var(--ink);
+  paint-order: stroke;
+  stroke: #ffffffb3;
+  stroke-width: 3px;
   font-size: 15px;
   dominant-baseline: central;
 }
 
 .drag-pad .drag-power {
-  paint-order: stroke;
   stroke: var(--white);
   stroke-width: 6px;
   font-size: 34px;

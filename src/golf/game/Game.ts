@@ -15,7 +15,7 @@ import {
   strike,
 } from "./physics";
 import type { Ball, Strike, Vec } from "./physics";
-import { DragSwing, PUTT_TEMPO, SWING_TEMPO, fadeFrom } from "./drag";
+import { DragSwing, PUTT_TEMPO, SWING_TEMPO } from "./drag";
 import type { DragResult } from "./drag";
 import { sounds } from "./sounds";
 
@@ -53,9 +53,8 @@ const SWING_KEY = "golf-swing"; // how the player likes to swing
 
 // Dragging the shot. The finger's direction does what the clicks' timing does.
 const DRAG_PUSH = 0.4; // how much of the finger's angle the ball starts out on
-const SLICE = 0.3; // extra tilt of the spin, past a full fade, for as much again
+const WILD_CURVE = 0.3; // extra tilt of the spin, past a full fade or draw, for as much again
 const SHORTEST_DRAG = 5; // percent, so a tap isn't a swing
-const PUSH_STRAIGHT = 8; // degrees of push that take the natural draw away
 
 const BEND = 0.4; // tilt of the spin for a full fade or draw, in radians
 // A fade fights the inside-out swing. These are for a full one.
@@ -261,9 +260,14 @@ export class Game {
     return CLEAN_CONTACT + (FADE_CLEAN - CLEAN_CONTACT) * this.fading;
   }
 
+  /** A dragged swing only curves the ball as much as the finger does. */
+  private get natural() {
+    return this.swingMode === "drag" ? 0 : naturalCurve(CLUBS[this.club]);
+  }
+
   /** The shape the ball will really take, on the same scale as `bend`. */
   get shape() {
-    return this.bend + naturalCurve(CLUBS[this.club]) / BEND;
+    return this.bend + this.natural / BEND;
   }
 
   /**
@@ -298,7 +302,7 @@ export class Game {
     return {
       launch: (club.launch * Math.PI) / 180,
       spinRate: spinRate(club) * spin,
-      curve: BEND * bend + naturalCurve(CLUBS[this.club]),
+      curve: BEND * bend + this.natural,
     };
   }
 
@@ -310,7 +314,7 @@ export class Game {
    */
   get flight() {
     const { club, shotType, bend, spin, lie, aim } = this;
-    const key = [club, shotType, bend, spin, lie, this.reach].join();
+    const key = [this.swingMode, club, shotType, bend, spin, lie, this.reach].join();
     if (key !== this.preview.key) {
       const shot = this.strikeAt(1);
       this.preview = { key, path: flightPath(shot, speedForCarry(this.reach, shot)) };
@@ -726,40 +730,32 @@ export class Game {
 
   /**
    * Rhythm and getting back to the start decide how well a dragged shot is
-   * struck. Coming back to the right of the start pushes it, and to the left
-   * cuts across the ball for a fade.
+   * struck. Coming back to one side of the start sets it off that way, and the
+   * loop the finger made curves it.
    */
-  private hitDragged({ tempo, angle, offTempo, offStart }: DragResult) {
+  private hitDragged({ tempo, angle, loop, offTempo, offStart }: DragResult) {
     const { putting } = this;
-    const radians = (angle * Math.PI) / 180;
-    const cut = putting ? 0 : fadeFrom(angle);
-    const wanted = this.bend + cut;
-    const bend = Math.min(1, wanted);
-    const slice = wanted - bend;
-    const push = putting ? radians : Math.max(0, radians);
-    // A push is hit with the face square to the swing, so it doesn't draw back.
-    const straighter = Math.min(1, Math.max(0, angle) / PUSH_STRAIGHT);
-    const miss = this.damage(
-      offTempo + offStart,
-      putting ? 0 : Math.max(0, bend)
-    );
-    this.send(miss, {
-      push: push * DRAG_PUSH,
-      curve: slice * SLICE - naturalCurve(CLUBS[this.club]) * straighter,
+    const bend = putting ? 0 : Math.min(1, Math.max(-1, loop));
+    const wild = putting ? 0 : loop - bend;
+    this.send(this.damage(offTempo + offStart, 0), {
+      push: ((angle * Math.PI) / 180) * DRAG_PUSH,
+      curve: wild * WILD_CURVE,
       bend,
     });
 
-    let way = "";
-    if (putting) way = angle > 0 ? "pushed" : angle < 0 ? "pulled" : "";
-    else if (angle > 0) way = "push";
-    else if (slice > 0.15) way = "slice";
-    else if (angle < 0) way = bend > 0.5 ? "fade" : "slight fade";
+    const way = angle > 0 ? "push" : angle < 0 ? "pull" : "";
+    let shape = "";
+    if (Math.abs(wild) > 0.15) shape = wild > 0 ? "slice" : "hook";
+    else if (bend) {
+      shape = bend > 0 ? "fade" : "draw";
+      if (Math.abs(bend) < 0.5) shape = `slight ${shape}`;
+    }
     const ratio = `${tempo.toFixed(1)} to 1`;
     let rhythm = "";
     if (offTempo > 0) rhythm = tempo > this.dragTempo ? `Rushed, ${ratio}` : `Too slow, ${ratio}`;
     else if (offStart > 0) rhythm = `Good rhythm, ${ratio}`;
     else rhythm = `Pure, ${ratio}`;
-    this.lastShot = way ? `${rhythm}, ${way}` : rhythm;
+    this.lastShot = [rhythm, way, shape].filter(Boolean).join(", ");
     this.startFlight();
   }
 
