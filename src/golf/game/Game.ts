@@ -15,7 +15,7 @@ import {
   strike,
 } from "./physics";
 import type { Ball, Strike, Vec } from "./physics";
-import { DragSwing, fadeFrom } from "./drag";
+import { DragSwing, PUTT_TEMPO, SWING_TEMPO, fadeFrom } from "./drag";
 import type { DragResult } from "./drag";
 import { sounds } from "./sounds";
 
@@ -184,7 +184,6 @@ export class Game {
   swingMode: "click" | "drag" = recall(SWING_KEY) === "drag" ? "drag" : "click";
   /** The drag in progress, kept until the next shot so it can be looked at. */
   drag: DragSwing | null = null;
-  lastTempo: number | null = null;
 
   message = "";
   lastShot = "";
@@ -571,12 +570,17 @@ export class Game {
     this.changed();
   }
 
+  /** Time going back over time coming through, for a dragged shot. */
+  private get dragTempo() {
+    return this.putting ? PUTT_TEMPO : SWING_TEMPO;
+  }
+
   /** A finger is down and may be about to take the club back. */
   startDrag(time: number) {
     if (this.phase !== "aim" || this.swingMode !== "drag") return;
     sounds.unlock();
     this.turning = 0;
-    this.drag = new DragSwing(time);
+    this.drag = new DragSwing(time, this.dragTempo);
     this.setPhase("power");
     this.changed();
   }
@@ -752,11 +756,10 @@ export class Game {
     else if (angle < 0) way = bend > 0.5 ? "fade" : "slight fade";
     const ratio = `${tempo.toFixed(1)} to 1`;
     let rhythm = "";
-    if (offTempo > 0) rhythm = tempo > 3 ? `Rushed, ${ratio}` : `Too slow, ${ratio}`;
+    if (offTempo > 0) rhythm = tempo > this.dragTempo ? `Rushed, ${ratio}` : `Too slow, ${ratio}`;
     else if (offStart > 0) rhythm = `Good rhythm, ${ratio}`;
     else rhythm = `Pure, ${ratio}`;
     this.lastShot = way ? `${rhythm}, ${way}` : rhythm;
-    this.lastTempo = tempo;
     this.startFlight();
   }
 

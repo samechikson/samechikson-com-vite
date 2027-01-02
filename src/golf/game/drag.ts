@@ -2,8 +2,10 @@
 // percent of a full backswing, so they don't depend on the screen, and times
 // are in milliseconds.
 
-export const TEMPO = 3; // the backswing takes three times as long as the downswing
-const TEMPO_CLEAN = 0.16; // how far off 3 to 1 still counts as in rhythm
+// How many times longer the backswing takes than the downswing.
+export const SWING_TEMPO = 3;
+export const PUTT_TEMPO = 1;
+const TEMPO_CLEAN = 0.16; // how far off that still counts as in rhythm
 const TEMPO_WORST = 0.5; // this much further off is a miss of 1
 const RETURN_CLEAN = 0.07; // gap to the start, as a share of the backswing
 const RETURN_WORST = 0.9;
@@ -11,7 +13,7 @@ const STRAIGHT = 3.5; // degrees either side that still go straight
 const FULL_FADE = 15; // degrees to the left of that for a full fade
 const WIDEST = 35; // degrees, however wild the swipe
 const SMALLEST = 40; // shorter swings are measured as this long, or a wobble would be wild
-const MOVING = 2; // the backswing starts once the finger has gone this far
+const MOVING = 1; // the backswing starts once the finger has gone this far
 const TURNED = 4; // and it's over once the finger has come back up this far
 const MOST_LEFT = 0.5; // lifted further from the start than this, it's no swing
 const STOPPED = 90; // a finger still for this long before lifting is giving up
@@ -43,7 +45,8 @@ export class DragSwing {
   result: DragResult | null = null;
   private startedAt: number;
 
-  constructor(time: number) {
+  /** `target` is the tempo to aim for. */
+  constructor(time: number, private target: number) {
     this.points[0].time = this.startedAt = this.topAt = time;
   }
 
@@ -53,7 +56,7 @@ export class DragSwing {
 
   /** How long the downswing should take after this backswing. */
   get idealDown() {
-    return (this.topAt - this.startedAt) / TEMPO;
+    return (this.topAt - this.startedAt) / this.target;
   }
 
   move(across: number, pull: number, time: number) {
@@ -61,7 +64,15 @@ export class DragSwing {
     const before = this.last;
     this.points.push({ across, pull, time });
     if (this.deepest < MOVING && pull < MOVING) this.startedAt = time;
-    if (pull >= this.deepest - 1) this.topAt = time;
+    // A finger slows into the turn and out of it, each in proportion to how long
+    // that half of the swing takes, so the top is somewhere in between.
+    const nearTop = Math.max(pull, this.deepest) - 1;
+    if (pull >= nearTop) {
+      let first = this.points.length - 1;
+      while (first > 0 && this.points[first - 1].pull >= nearTop) first--;
+      const from = this.points[first].time;
+      this.topAt = from + ((time - from) * this.target) / (this.target + 1);
+    }
     if (pull > this.deepest) {
       this.deepest = pull;
       this.returning = false;
@@ -100,7 +111,7 @@ export class DragSwing {
       angle:
         Math.sign(degrees) *
         Math.min(WIDEST, Math.max(0, Math.abs(degrees) - STRAIGHT)),
-      offTempo: beyond(Math.abs(Math.log(tempo / TEMPO)), TEMPO_CLEAN, TEMPO_WORST),
+      offTempo: beyond(Math.abs(Math.log(tempo / this.target)), TEMPO_CLEAN, TEMPO_WORST),
       offStart: beyond(Math.hypot(across, pull) / length, RETURN_CLEAN, RETURN_WORST),
     };
   }
@@ -108,9 +119,3 @@ export class DragSwing {
 
 /** How much of a fade a swipe this far left puts on the ball. 1 is a full one. */
 export const fadeFrom = (angle: number) => Math.max(0, -angle) / FULL_FADE;
-
-/** The tempos that count as in rhythm. */
-export const TEMPO_RANGE = [
-  TEMPO * Math.exp(-TEMPO_CLEAN),
-  TEMPO * Math.exp(TEMPO_CLEAN),
-];

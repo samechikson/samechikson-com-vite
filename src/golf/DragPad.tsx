@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from "react";
-import { TEMPO, TEMPO_RANGE } from "./game/drag";
 import { game } from "./game/Game";
 import { INK, RED } from "./scene/palette";
 
@@ -177,48 +176,6 @@ function DragPad() {
           </>
         )}
       </svg>
-    </div>
-  );
-}
-
-const SLOWEST = 1;
-const QUICKEST = 9; // so that 3 to 1 is in the middle
-const tempoLeft = (tempo: number) => {
-  const t = Math.log(tempo / SLOWEST) / Math.log(QUICKEST / SLOWEST);
-  return `${Math.min(1, Math.max(0, t)) * 100}%`;
-};
-
-/** How the rhythm of the last swing compared with 3 to 1. */
-export function TempoBar() {
-  const { lastTempo } = game;
-  const [from, to] = TEMPO_RANGE;
-  return (
-    <div
-      className="meter"
-      role="img"
-      aria-label={
-        lastTempo
-          ? `Last swing's rhythm: ${lastTempo.toFixed(1)} to 1`
-          : "Rhythm to aim for: 3 to 1"
-      }
-    >
-      <div className="meter-scale">
-        <span style={{ left: "12%" }}>Too slow</span>
-        <span style={{ left: "50%" }}>{TEMPO} to 1</span>
-        <span style={{ left: "90%" }}>Rushed</span>
-      </div>
-      <div className="meter-track">
-        <div
-          className="tempo-good"
-          style={{
-            left: tempoLeft(from),
-            right: `${100 - parseFloat(tempoLeft(to))}%`,
-          }}
-        />
-        {lastTempo && (
-          <div className="meter-marker" style={{ left: tempoLeft(lastTempo) }} />
-        )}
-      </div>
     </div>
   );
 }

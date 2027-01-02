@@ -229,14 +229,18 @@ a {
 }
 
 .drag-hint {
-  flex: 1;
-  min-width: 164px;
+  flex: 0 1 240px;
   font-size: 20px;
   text-align: center;
 }
 
-.tempo-good {
-  background: #7dcf9a;
+/* There's no meter between the club and the aim buttons. */
+.dragging .controls {
+  grid-template-columns: 270px 1fr 120px;
+}
+
+.dragging .buttons {
+  justify-content: center;
 }
 
 /* The hole and the shot, on a card in the corner. */
@@ -607,9 +611,14 @@ a {
 }
 
 @media (max-width: 1000px) {
-  .controls {
+  .controls,
+  .dragging .controls {
     grid-template-columns: 1fr auto;
     gap: 8px 14px;
+  }
+
+  .drag-hint {
+    flex: 1;
   }
 
   .meter {
@@ -796,9 +805,7 @@ a {
 }
 
 @media (max-height: 480px) {
-  .drag-hint {
-    min-width: 0;
-    width: 110px;
-    font-size: 16px;
+  .dragging .controls {
+    grid-template-columns: 210px 1fr auto;
   }
 }

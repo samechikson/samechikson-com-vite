@@ -5,7 +5,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import BallDial from "./BallDial";
-import DragPad, { TempoBar } from "./DragPad";
+import DragPad from "./DragPad";
 import { game, toPar } from "./game/Game";
 import { HOLE } from "./game/course";
 import { CLUBS, SHOTS, isWood } from "./game/clubs";
@@ -251,6 +251,8 @@ const DRAG_LABEL = {
   accuracy: "And through",
 };
 
+const PUTT_LABEL = { ...DRAG_LABEL, power: "Back" };
+
 const MODES = [
   { mode: "click", name: "Click" },
   { mode: "drag", name: "Drag" },
@@ -265,6 +267,7 @@ const HOW_TO = {
   drag: [
     "Drag down from the circle, further for more power",
     "Swing back up to the circle, three times as fast",
+    "For putts, take the same time down and up",
     "Finish to the right to push it, to the left to fade it",
   ],
 };
@@ -320,13 +323,13 @@ function Controls() {
           ▼
         </button>
       </div>
-      {dragging ? <TempoBar /> : <Meter />}
+      {!dragging && <Meter />}
       <div className="buttons">
         <button aria-label="Aim left" disabled={!aiming} {...holdToTurn(-1)}>
           ◀
         </button>
         {dragging ? (
-          <p className="drag-hint">{DRAG_LABEL[phase]}</p>
+          <p className="drag-hint">{(game.putting ? PUTT_LABEL : DRAG_LABEL)[phase]}</p>
         ) : (
           <button
             className="swing"
