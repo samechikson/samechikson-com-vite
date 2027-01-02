@@ -246,7 +246,7 @@ const SWING_LABEL = {
 };
 
 const DRAG_LABEL = {
-  aim: "Drag down on the course",
+  aim: "Drag down from the circle",
   power: "Back, two, three",
   accuracy: "And through",
 };
@@ -263,8 +263,8 @@ const HOW_TO = {
     "Click on the red line for a straight shot",
   ],
   drag: [
-    "Drag down slowly, further for more power",
-    "Swing back up to where you started, three times as fast",
+    "Drag down from the circle, further for more power",
+    "Swing back up to the circle, three times as fast",
     "Finish to the right to push it, to the left to fade it",
   ],
 };
@@ -279,7 +279,7 @@ function Controls() {
     <div className="controls">
       {!game.putting && (
         <div className="shot">
-          <BallDial disabled={!aiming} />
+          {!dragging && <BallDial disabled={!aiming} />}
           <div className="shots" role="group" aria-label="Kind of shot">
             {game.shots.map((type) => (
               <button
@@ -589,6 +589,18 @@ function Hud() {
     );
   }
 
+  const dragging = game.swingMode === "drag";
+  const muteButton = (
+    <button
+      className="mute"
+      onClick={() => {
+        sounds.toggleMute();
+        refresh();
+      }}
+    >
+      Sound {sounds.muted ? "off" : "on"}
+    </button>
+  );
   const holed = phase === "holed" || phase === "done";
   const { strokes, par } = game.total;
   const toPin = holed
@@ -600,8 +612,7 @@ function Hud() {
   const shot = waiting ? game.strokes + 1 : Math.max(1, game.strokes);
 
   return (
-    <div className="hud">
-      {game.swingMode === "drag" && <DragPad />}
+    <div className={dragging ? "hud dragging" : "hud"}>
       <div className="top">
         <div className="card-side">
           <div className="bar">
@@ -615,6 +626,7 @@ function Hud() {
               <span>{toPin}</span>
             </div>
           </div>
+          {dragging && muteButton}
           {phase === "aim" && (
             <button
               className="mode"
@@ -633,15 +645,7 @@ function Hud() {
             </div>
           </div>
           <CourseMap />
-          <button
-            className="mute"
-            onClick={() => {
-              sounds.toggleMute();
-              refresh();
-            }}
-          >
-            Sound {sounds.muted ? "off" : "on"}
-          </button>
+          {dragging ? <DragPad /> : muteButton}
         </div>
       </div>
 

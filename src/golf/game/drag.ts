@@ -5,9 +5,9 @@
 export const TEMPO = 3; // the backswing takes three times as long as the downswing
 const TEMPO_CLEAN = 0.16; // how far off 3 to 1 still counts as in rhythm
 const TEMPO_WORST = 0.5; // this much further off is a miss of 1
-const RETURN_CLEAN = 0.05; // gap to the start, as a share of the backswing
+const RETURN_CLEAN = 0.07; // gap to the start, as a share of the backswing
 const RETURN_WORST = 0.9;
-const STRAIGHT = 2.5; // degrees either side that still go straight
+const STRAIGHT = 3.5; // degrees either side that still go straight
 const FULL_FADE = 15; // degrees to the left of that for a full fade
 const WIDEST = 35; // degrees, however wild the swipe
 const SMALLEST = 40; // shorter swings are measured as this long, or a wobble would be wild

@@ -516,6 +516,7 @@ export class Game {
 
   /** Where the target sits on the ball: right to fade, low for more spin. */
   strikeBall(bend: number, spin: number) {
+    if (this.swingMode === "drag") return;
     const far = Math.max(1, Math.hypot(bend, spin)); // it stays on the ball
     bend /= far;
     spin /= far;
@@ -565,6 +566,7 @@ export class Game {
   setSwingMode(mode: "click" | "drag") {
     if (this.phase !== "title" && this.phase !== "aim") return;
     this.swingMode = mode;
+    this.bend = this.spin = 0; // dragging shapes the shot without the dial
     remember(SWING_KEY, mode);
     this.changed();
   }
